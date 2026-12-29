@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { environment } from '../../../../environments/environment';
@@ -14,6 +14,11 @@ interface AuthorizeResponse {
 
 const LOOPBACK_REDIRECT_RE = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/callback$/;
 const ALLOWED_CLIENTS = new Set(['comiread-cli', 'comiread-gui']);
+
+const CLIENT_LABELS: Record<string, string> = {
+  'comiread-cli': 'Comi Read CLI',
+  'comiread-gui': 'Comi Read Desktop',
+};
 
 @Component({
   selector: 'app-cli-authorize',
@@ -42,6 +47,36 @@ export class CliAuthorizeComponent implements OnInit {
   protected readonly completed = signal<boolean>(false);
   protected readonly denied = signal<boolean>(false);
 
+  protected readonly appDisplayName = computed<string>(() => {
+    const id = this.clientId();
+    return CLIENT_LABELS[id] ?? id;
+  });
+
+  protected readonly permissionItems = computed<string[]>(() => {
+    const scopes = new Set(this.scope().split(/\s+/).filter(Boolean));
+    const items: string[] = [];
+
+    if (scopes.has('profile') && scopes.has('email')) {
+      items.push('Xem tên tài khoản và email của bạn');
+    } else if (scopes.has('profile')) {
+      items.push('Xem thông tin hồ sơ tài khoản của bạn');
+    } else if (scopes.has('email')) {
+      items.push('Xem địa chỉ email của bạn');
+    } else if (scopes.has('openid')) {
+      items.push('Xác nhận danh tính tài khoản Comi Read của bạn');
+    }
+
+    if (scopes.has('ingest')) {
+      items.push('Xem danh sách thư viện và tải truyện lên Comi Read');
+    }
+
+    if (scopes.has('offline_access')) {
+      items.push('Duy trì phiên đăng nhập trên thiết bị này cho tới khi bạn đăng xuất');
+    }
+
+    return items;
+  });
+
   ngOnInit(): void {
     const qp = this.route.snapshot.queryParamMap;
     const responseType = (qp.get('response_type') ?? '').trim();
@@ -58,29 +93,29 @@ export class CliAuthorizeComponent implements OnInit {
     this.deviceName.set(device || 'device');
 
     if (responseType !== 'code') {
-      this.errorMsg.set('Tham số response_type không hợp lệ (chỉ hỗ trợ code).');
+      this.errorMsg.set('Liên kết cấp quyền không hợp lệ. Vui lòng thử đăng nhập lại từ ứng dụng.');
       return;
     }
     if (!ALLOWED_CLIENTS.has(clientId)) {
-      this.errorMsg.set('Ứng dụng yêu cầu (client_id) không được hỗ trợ.');
+      this.errorMsg.set('Ứng dụng yêu cầu đăng nhập không được hỗ trợ.');
       return;
     }
     const match = LOOPBACK_REDIRECT_RE.exec(redirectUri);
     const port = match ? Number(match[1]) : 0;
     if (!match || !Number.isInteger(port) || port < 1024 || port > 65535) {
-      this.errorMsg.set('redirect_uri không hợp lệ (chỉ chấp nhận http://127.0.0.1:<1024-65535>/callback).');
+      this.errorMsg.set('Địa chỉ phản hồi của ứng dụng không hợp lệ. Vui lòng thử đăng nhập lại từ ứng dụng.');
       return;
     }
     if (challengeMethod !== 'S256') {
-      this.errorMsg.set('Phương thức PKCE không hợp lệ (bắt buộc S256).');
+      this.errorMsg.set('Yêu cầu đăng nhập không đáp ứng tiêu chuẩn bảo mật. Vui lòng cập nhật ứng dụng và thử lại.');
       return;
     }
     if (!scope.split(/\s+/).includes('openid')) {
-      this.errorMsg.set('Thiếu phạm vi bắt buộc openid.');
+      this.errorMsg.set('Yêu cầu đăng nhập thiếu quyền xác thực cần thiết.');
       return;
     }
     if (state.length < 16 || challenge.length < 43 || nonce.length < 16) {
-      this.errorMsg.set('Tham số bảo mật (state / nonce / code_challenge) bị thiếu hoặc không hợp lệ.');
+      this.errorMsg.set('Liên kết cấp quyền bị thiếu hoặc không hợp lệ. Vui lòng thử đăng nhập lại từ ứng dụng.');
       return;
     }
 
