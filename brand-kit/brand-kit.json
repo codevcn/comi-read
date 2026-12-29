@@ -1,0 +1,259 @@
+{
+  "schemaVersion": 1,
+  "generator": {
+    "name": "logo-crafter",
+    "version": "0.3.0"
+  },
+  "brand": {
+    "name": "Comi Read",
+    "tagline": "Self-Hosted Manga & Comic Reader"
+  },
+  "source": {
+    "format": "png",
+    "width": 1024,
+    "height": 1024,
+    "sha256": "e11d20ffc7cc66c2737652f15e08430aba79525123f48ad67a6feefddbe834d7",
+    "inkPolarity": "dark-on-light"
+  },
+  "appearance": {
+    "lightBackground": "#FFFFFF",
+    "darkBackground": "#0C0C0B",
+    "darkVariant": {
+      "recolorApplied": true,
+      "recoloredPixelFraction": 0.8637,
+      "chromaticColorsPreserved": true,
+      "background": "#0C0C0B"
+    }
+  },
+  "iconExtraction": {
+    "enabled": false,
+    "mode": "none"
+  },
+  "vectorization": {
+    "engine": "geometric-rdp",
+    "pathCount": 9,
+    "sourceDimensions": {
+      "width": 1024,
+      "height": 1024
+    },
+    "tracedDimensions": {
+      "width": 1024,
+      "height": 1024
+    }
+  },
+  "typography": {
+    "family": "Noto Sans",
+    "weights": [
+      400,
+      700
+    ],
+    "license": "OFL-1.1"
+  },
+  "artifacts": [
+    {
+      "role": "document.readme",
+      "path": "README.md",
+      "mediaType": "text/markdown",
+      "byteSize": 1524,
+      "sha256": "f75f3e4de655005198189a205387d217a515e5ccfa9192c935348391016cf6ec"
+    },
+    {
+      "role": "document.styleGuidePdf",
+      "path": "brand-guide.pdf",
+      "mediaType": "application/pdf",
+      "byteSize": 928675,
+      "sha256": "78885cfd5b09190dd0804ff8f85abb16eee2e6defced777a5d5f4034161775cf"
+    },
+    {
+      "role": "favicon.android_chrome_192x192_png",
+      "path": "favicons/android-chrome-192x192.png",
+      "mediaType": "image/png",
+      "width": 192,
+      "height": 192,
+      "byteSize": 25336,
+      "sha256": "daa62e24778c89a6951b60622ba518fa289ed36a3cb826ff4416251ad5016992"
+    },
+    {
+      "role": "favicon.android_chrome_512x512_png",
+      "path": "favicons/android-chrome-512x512.png",
+      "mediaType": "image/png",
+      "width": 512,
+      "height": 512,
+      "byteSize": 132942,
+      "sha256": "6683d11249e0ca6b93f96c72896ddf2311f18755270718bf8c1ff2ab1719dc45"
+    },
+    {
+      "role": "favicon.apple_touch_icon_png",
+      "path": "favicons/apple-touch-icon.png",
+      "mediaType": "image/png",
+      "width": 180,
+      "height": 180,
+      "byteSize": 13702,
+      "sha256": "444d0d08b2074e506ffe4f5900a67e8e02804a9566da5631cd60fc886f547d03"
+    },
+    {
+      "role": "favicon.favicon_16x16_png",
+      "path": "favicons/favicon-16x16.png",
+      "mediaType": "image/png",
+      "width": 16,
+      "height": 16,
+      "byteSize": 770,
+      "sha256": "435f5fda754d2bfe874abe2fa1479a02f67e7e01db66a20661877e25685b54e8"
+    },
+    {
+      "role": "favicon.favicon_32x32_png",
+      "path": "favicons/favicon-32x32.png",
+      "mediaType": "image/png",
+      "width": 32,
+      "height": 32,
+      "byteSize": 1901,
+      "sha256": "51a92ed96924476d0b932286820b4c839f7218542579295697eef7f20e993333"
+    },
+    {
+      "role": "favicon.favicon_48x48_png",
+      "path": "favicons/favicon-48x48.png",
+      "mediaType": "image/png",
+      "width": 48,
+      "height": 48,
+      "byteSize": 3310,
+      "sha256": "14f1da3df22edf53ba15184d706b9df622d98f2dc13694585cef0e824556ec08"
+    },
+    {
+      "role": "favicon.favicon_ico",
+      "path": "favicons/favicon.ico",
+      "mediaType": "image/x-icon",
+      "byteSize": 7357,
+      "sha256": "1a652db2b74acd0883ee0b468a63d4191a5f0c961c0e08b7c240665fe63861d9"
+    },
+    {
+      "role": "favicon.site_webmanifest",
+      "path": "favicons/site.webmanifest",
+      "mediaType": "application/manifest+json",
+      "byteSize": 367,
+      "sha256": "8985c8c97b76777fd0d2068607b43e372dd824bf243f8839fbeb8a19a463c3b6"
+    },
+    {
+      "role": "logo.icon1024",
+      "path": "logos/icon-1024.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 353534,
+      "sha256": "06a18f6fb3a45e4a04eff5b367daf8b3686d990af9dbf343f97b58e52aa8b84a"
+    },
+    {
+      "role": "logo.dark",
+      "path": "logos/logo-dark.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 163585,
+      "sha256": "1534152c2e3b4980db987771475f32bd0aac30f9a40bbbe102c773562b6c736d"
+    },
+    {
+      "role": "logo.light",
+      "path": "logos/logo-light.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 342528,
+      "sha256": "f09de8899523dc1ff1c8c57b592e0188d400dd89b5acbd8c6bc58c7a83db3a5e"
+    },
+    {
+      "role": "logo.transparent",
+      "path": "logos/logo-transparent.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 338001,
+      "sha256": "e11d20ffc7cc66c2737652f15e08430aba79525123f48ad67a6feefddbe834d7"
+    },
+    {
+      "role": "logo.svg",
+      "path": "logos/logo.svg",
+      "mediaType": "image/svg+xml",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 1351,
+      "sha256": "9d05ceaf66352ae6b9f0568f7afe41f238e71288822a64d0d2e632840b604135"
+    },
+    {
+      "role": "social.avatar",
+      "path": "social/avatar-400x400.png",
+      "mediaType": "image/png",
+      "width": 400,
+      "height": 400,
+      "byteSize": 54323,
+      "sha256": "71298bf09515d06b1e86b0bac32f2029fa360ccf769c01d33e62b63622157c3a"
+    },
+    {
+      "role": "social.banner",
+      "path": "social/banner-1500x500.png",
+      "mediaType": "image/png",
+      "width": 1500,
+      "height": 500,
+      "byteSize": 60922,
+      "sha256": "54975bd7a05a6f5be18b79bceb4ed664213867e15a713dd0946ce503b7e8fd93"
+    },
+    {
+      "role": "social.og",
+      "path": "social/og-1200x630.png",
+      "mediaType": "image/png",
+      "width": 1200,
+      "height": 630,
+      "byteSize": 68016,
+      "sha256": "53ebc18df7261dd8e30428adb4b39706e3e682f8d6d79bf0633750342689c607"
+    },
+    {
+      "role": "tokens.css",
+      "path": "tokens/brand-colors.css",
+      "mediaType": "text/css",
+      "byteSize": 221,
+      "sha256": "0d13d0dc7f27ad69ff0229961ccb1d216ccccaceb5cbbf54711a847163b7a25e"
+    },
+    {
+      "role": "tokens.json",
+      "path": "tokens/brand-colors.json",
+      "mediaType": "application/json",
+      "byteSize": 893,
+      "sha256": "fcffd19095934c5a5522e5f08a3e5004d184afa856edd5973c12936e59b469e1"
+    },
+    {
+      "role": "logo.onDarkTransparent",
+      "path": "logos/logo-on-dark-transparent.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 150468,
+      "sha256": "e207ae2ea168baaa2598abaccaa3853dbeb9bc78e95bf6bb5fd0e2936cc2d864"
+    },
+    {
+      "role": "logo.stickerTransparent",
+      "path": "logos/logo-sticker-transparent.png",
+      "mediaType": "image/png",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 353534,
+      "sha256": "06a18f6fb3a45e4a04eff5b367daf8b3686d990af9dbf343f97b58e52aa8b84a"
+    },
+    {
+      "role": "favicon.favicon_svg",
+      "path": "favicons/favicon.svg",
+      "mediaType": "image/svg+xml",
+      "width": 1024,
+      "height": 1024,
+      "byteSize": 1534,
+      "sha256": "07a9748c1dc817e029befd78ae59480c7b021589f82cee26012386afa8bd3097"
+    },
+    {
+      "role": "installer.windows_ico",
+      "path": "installer/app-icon.ico",
+      "mediaType": "image/x-icon",
+      "byteSize": 65517,
+      "sha256": "3d92ef4b971d5e3305764ed48a8b6a236a1c94581dd19dc3de576840c5330796"
+    }
+  ],
+  "warnings": [
+    "Background could not be identified reliably (no solid corner pixels found)."
+  ]
+}

@@ -1,0 +1,84 @@
+<ng-container *transloco="let t; prefix: 'original-project'">
+  <section class="original-project">
+    <div class="origin-hero mb-4">
+      <div class="origin-hero-content">
+        <div class="origin-eyebrow">
+          <i class="fa-solid fa-code-branch me-2" aria-hidden="true"></i>
+          <span>{{ t('eyebrow') }}</span>
+        </div>
+        <h3 class="origin-title mb-2">{{ t('project-name') }}</h3>
+        <p class="origin-summary mb-0">{{ t('intro') }}</p>
+      </div>
+      <div class="origin-meta">
+        <span class="origin-pill">
+          <i class="fa-solid fa-scale-balanced me-1" aria-hidden="true"></i>
+          {{ t('license-badge') }}
+        </span>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-lg-6">
+        <div class="origin-card h-100">
+          <div class="origin-card-header">
+            <i class="fa-solid fa-diagram-project origin-card-icon" aria-hidden="true"></i>
+            <h4 class="origin-card-title mb-0">{{ t('relationship-title') }}</h4>
+          </div>
+          <p class="origin-card-body mb-0">{{ t('relationship-body') }}</p>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-6">
+        <div class="origin-card h-100">
+          <div class="origin-card-header">
+            <i class="fa-solid fa-users origin-card-icon" aria-hidden="true"></i>
+            <h4 class="origin-card-title mb-0">{{ t('credits-title') }}</h4>
+          </div>
+          <p class="origin-card-body mb-0">{{ t('credits-body') }}</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="setting-section-break"></div>
+
+    <div class="mb-4">
+      <h4 class="kv-section-header mb-3">{{ t('links-section-title') }}</h4>
+      <div class="row g-3">
+        @for (link of upstreamLinks; track link.url) {
+          <div class="col-12 col-md-4">
+            <a class="origin-link-card h-100" [href]="link.url" target="_blank" rel="noopener noreferrer">
+              <div class="origin-link-icon">
+                <i [class]="link.icon" aria-hidden="true"></i>
+              </div>
+              <div class="origin-link-text">
+                <div class="origin-link-title">
+                  {{ t(link.labelKey) }}
+                  <i class="fa-solid fa-arrow-up-right-from-square ms-1 origin-external-icon" aria-hidden="true"></i>
+                </div>
+                <div class="origin-link-desc">{{ t(link.descriptionKey) }}</div>
+                <div class="origin-link-url">{{ link.displayUrl }}</div>
+              </div>
+            </a>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="setting-section-break"></div>
+
+    <div class="origin-card origin-license-card">
+      <div class="origin-card-header">
+        <i class="fa-solid fa-file-contract origin-card-icon" aria-hidden="true"></i>
+        <h4 class="origin-card-title mb-0">{{ t('license-title') }}</h4>
+      </div>
+      <p class="origin-card-body mb-3">{{ t('license-body') }}</p>
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <a class="btn btn-outline-primary btn-sm" [href]="licenseUrl" target="_blank" rel="noopener noreferrer">
+          <i class="fa-solid fa-arrow-up-right-from-square me-1" aria-hidden="true"></i>
+          {{ t('license-cta') }}
+        </a>
+        <span class="origin-license-note">{{ t('license-note') }}</span>
+      </div>
+    </div>
+  </section>
+</ng-container>

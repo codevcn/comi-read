@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>resources/app-icon.png</file>
+        <file>resources/comi-read-dark.qss</file>
+    </qresource>
+</RCC>

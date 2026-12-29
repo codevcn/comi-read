@@ -1,0 +1,36 @@
+# Dependencies & package caches
+node_modules/
+.angular/
+
+# Build & packaged outputs
+/dist/
+/UI/Web/dist/
+/server-nest/dist/
+/client-desktop/build/
+coverage/
+
+# Immutable upstream clone (separate git repo)
+/upstream/
+
+# Runtime data, databases & secrets
+/config/
+/server-nest/config/
+/config-qa/
+/qa-media-fixture/
+*.db
+*.db-wal
+*.db-shm
+.jwt-secret
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, temp & browser tool artifacts
+*.log
+*.tar.gz
+.playwright-mcp/
+brand-kit/brand-kit.zip

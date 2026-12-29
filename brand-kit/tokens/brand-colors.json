@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "colorSpace": "srgb",
+  "colors": [
+    {
+      "name": "color-01",
+      "hex": "#040403",
+      "rgb": [
+        4,
+        4,
+        3
+      ],
+      "coverage": 0.8579
+    },
+    {
+      "name": "color-02",
+      "hex": "#5BE3A5",
+      "rgb": [
+        91,
+        227,
+        165
+      ],
+      "coverage": 0.0718
+    },
+    {
+      "name": "color-03",
+      "hex": "#84ECC3",
+      "rgb": [
+        132,
+        236,
+        195
+      ],
+      "coverage": 0.0434
+    },
+    {
+      "name": "color-04",
+      "hex": "#1B1B1B",
+      "rgb": [
+        27,
+        27,
+        27
+      ],
+      "coverage": 0.004
+    },
+    {
+      "name": "color-05",
+      "hex": "#FF937B",
+      "rgb": [
+        255,
+        147,
+        123
+      ],
+      "coverage": 0.0027
+    }
+  ],
+  "surfaces": {
+    "lightBackground": "#FFFFFF",
+    "darkBackground": "#0C0C0B"
+  }
+}

@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to **Comi Read** are documented chronologically in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Backend package version tracks the upstream Kavita baseline (`0.9.2-2` in `server-nest/package.json`).
+
+## [Unreleased]
+
+### Added
+- **2-Layer Documentation Architecture:** Established `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`, `PRIVACY.md`, and structured `docs/` (`README.md`, `roadmap.md`, `features/`, `decisions/`, `specs/`, `guides/`, `archive/`). Archived initial port status and migration plan under `docs/archive/`.
+- **Mascot Manga Brand System & Native Icons:** Generated transparent Mascot Manga master artwork, dark-surface variant, universal sticker-rim variant, pure 9-path vector `logo.svg`, adaptive `favicon.svg`, multi-size `favicon.ico` / `app-icon.ico`, and refreshed `brand-kit/`. Embedded `app-icon.ico` into both `comiread-gui.exe` and `comiread-cli.exe` via Windows `.rc` resources (`client-desktop/src/{gui,cli}/app.rc`) and packaged `app-icon.ico` alongside binaries.
+
+### Changed
+- **Web Branding & Cache Busting:** Replaced all `UI/Web/src/assets/{images,icons}` logo/favicon files (added `512x512` manifest icon and `favicon-48x48.png`), removed unused stale `logo.ai` and `kavita-book-cropped.png`, bumped navbar icon to `28×28` (`logo-64.png?v=2`), added `?v=2` query strings in `index.html`/`dark.scss`, and configured Swagger UI favicon/title.
+- **Original Project Attribution Visibility:** Removed leftover `Role.Admin` guard from `Settings → Original Project → About Kavita` (`/settings#admin-original-project`) so all authenticated users can view upstream Kavita attribution and GPL-3.0 license details.
+
+### Fixed
+- **Profile Avatar Upload & Caching:** Center-cropped uploaded avatars to `400×400` squares (replacing portrait cover crop), switched avatar `Cache-Control` from `max-age=3600` to `private, no-cache` with `ETag`, added persistent reactive `&v=` cache-busting on avatar URLs, surfaced `hasCoverImage` on user/member DTOs, restored edit/reset controls after reload, and replaced the info toast with loading/success feedback.
+- **Login Splash Overflow & Redirect Toast:** Removed `100vw` / `scrollbar-gutter: stable` / negative row margin overflow on `/login` (`100dvh` layout) and removed the premature error toast on unauthenticated redirects.
+
+## [2026-12-29] — RBAC Hierarchy, Public Self-Registration & Multi-Tenant Libraries
+
+### Added
+- **DB-Backed Role Hierarchy (`RoleInclusions`):** Added `RoleInclusions` table (migration `1700000000002-RoleHierarchyAndLibraryOwner.ts`), cycle-safe BFS expansion in `RoleHierarchyService`, and admin `/api/Roles` management endpoints.
+- **New Roles:** Added `User`, `Library`, `Upload`, and `Assign` roles alongside upstream Kavita roles (`13` total). `Admin` inherits all roles except `Read Only` and `Pleb`.
+- **Public Self-Registration:** Added toggleable `AllowPublicRegistration` setting (`GET /api/Settings/registration-status`) assigning the `User` role to newly registered accounts.
+- **Multi-Tenant Personal Libraries:** Added `Library.ownerUserId` scoping (`NULL` for system libraries), per-user quota (`MAX_PERSONAL_LIBRARIES_PER_USER = 5`), isolated storage paths under `<librariesRoot>/users/<userId>/<slug>`, and automatic folder creation on library save.
+- **Anti-Escalation for `Assign`:** Restricted role modification so `Assign` users cannot grant or revoke privileges exceeding their own effective roles.
+
+### Removed
+- **Invite User Flow:** Removed invite/confirmation endpoints (`POST /api/Account/invite`, `GET /api/Account/invite-url`, `POST /api/Account/resend-confirmation-email`, `POST /api/Account/confirm-email`) and corresponding frontend components.
+
+## [2026-12-29] — Ingest Pipeline, Qt 6 Desktop Client & OIDC/PKCE
+
+### Added
+- **In-Process Ingest Module (`server-nest/src/modules/ingest/`):** Added chunked upload endpoints (`/api/ingest/*`) supporting `.cbz`, `.zip`, `.epub`, `.pdf` with SHA-256 verification, magic-byte checks, archive entry/size limits, disk free-space guard, and automatic library scan queueing.
+- **RFC 8252 + OIDC + PKCE (`S256`) Authentication:** Added `/.well-known/openid-configuration`, `/.well-known/jwks.json`, `/api/ingest/auth/*` (`authorize` gated by `Upload` role, `token`, `exchange`, `revoke`, `userinfo`, `whoami`, `logout`), and Angular `/cli-authorize` approval page.
+- **Desktop Client (`client-desktop/`):** Built decoupled C++20 Qt 6 + vendored `miniz` core library, `comiread-cli.exe`, `comiread-gui.exe` (system tray, folder auto-watch, drag-and-drop), Windows Credential Manager storage, and `scripts/package-client-win.ps1`.
+- **VPS Deployment Tooling:** Added `scripts/deploy-vps.ps1` (build, tarball upload, release symlink swap, PM2 reload, health check, rollback, pruning), `deploy/vps/ecosystem.config.cjs`, `deploy/vps/nginx-comi-read.conf.template`, and `deploy/vps/setup-vps.sh`.
+
+## [2026-12-29] — Comi Read Rebrand & Standalone Port Baseline (`0.9.2-2`)
+
+### Added
+- **Standalone NestJS Backend (`server-nest/`):** Ported Kavita v0.9.2.2 (`7acdd6beb24dac96c775f9f88b48868234e19efe`) to NestJS 11, TypeScript 5.8, TypeORM, `better-sqlite3` (WAL mode, `InitialSchema1700000000001`), Sharp, `yauzl`, `node-unrar-js`, `tar`, `pdf-lib`, `fast-xml-parser`, durable SQLite `JobQueueService`, `chokidar` watcher, strict ASP.NET Core SignalR JSON v1 gateway, OPDS/KOReader/Tachiyomi/Kobo routes, and read-only `migrate:kavita` CLI.
+- **Rebranding & `DESIGN.md`:** Extracted `DESIGN.md` from `UI/Web/`, rebranded user-facing UI/metadata from Kavita to **Comi Read**, replaced the Kavita+ settings page with **Settings → Original Project → About Kavita** (`/settings#admin-original-project`, redirecting legacy `#admin-kavitaplus`), and completed Vietnamese localization.
+- **Local Dev Tooling:** Added `dev.cmd` and `scripts/dev-runner.js` for non-watch local execution (`r` to restart, `q`/`Ctrl+C` to stop) and disabled Swagger by default unless `ENABLE_SWAGGER=true`.

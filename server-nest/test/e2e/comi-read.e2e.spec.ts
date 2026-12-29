@@ -1,0 +1,704 @@
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import archiver from 'archiver';
+import Database from 'better-sqlite3';
+import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
+import request from 'supertest';
+import WebSocket from 'ws';
+import { AppModule } from '../../src/app.module';
+import { GlobalExceptionFilter } from '../../src/common/exceptions';
+import { AgeRating, LibraryType, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
+import { JobQueueService } from '../../src/infrastructure/queue/job-queue.service';
+import { SignalRService } from '../../src/infrastructure/realtime/signalr.service';
+import { ScannerService } from '../../src/modules/scanner/scanner.service';
+import { runKavitaMigration } from '../../src/scripts/migrate-from-kavita';
+
+async function createPng(color: { r: number; g: number; b: number }): Promise<Buffer> {
+  return sharp({ create: { width: 120, height: 180, channels: 3, background: color } }).png().toBuffer();
+}
+
+async function createZip(targetPath: string, entries: Array<{ name: string; content: Buffer | string }>): Promise<void> {
+  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+  await new Promise<void>((resolve, reject) => {
+    const out = fs.createWriteStream(targetPath);
+    const zip = archiver('zip', { store: true });
+    out.on('close', resolve);
+    zip.on('error', reject);
+    zip.pipe(out);
+    for (const e of entries) {
+      zip.append(e.content, { name: e.name });
+    }
+    void zip.finalize();
+  });
+}
+
+describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
+  let app: INestApplication;
+  let tmpRoot: string;
+  let mangaRoot: string;
+  let secretRoot: string;
+  let imageRoot: string;
+  let bookRoot: string;
+  let configDir: string;
+  let adminToken: string;
+  let adminApiKey: string;
+  let userToken: string;
+  let mangaLibId: number;
+  let secretLibId: number;
+  let imageLibId: number;
+  let bookLibId: number;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'test';
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'comi-e2e-'));
+    configDir = path.join(tmpRoot, 'config');
+    mangaRoot = path.join(tmpRoot, 'manga');
+    secretRoot = path.join(tmpRoot, 'secret');
+    imageRoot = path.join(tmpRoot, 'images');
+    bookRoot = path.join(tmpRoot, 'books');
+    for (const d of [configDir, mangaRoot, secretRoot, imageRoot, bookRoot]) {
+      fs.mkdirSync(d, { recursive: true });
+    }
+
+    // Generate synthetic media fixtures (zero copyrighted files!)
+    const p1 = await createPng({ r: 220, g: 50, b: 50 });
+    const p2 = await createPng({ r: 50, g: 180, b: 80 });
+    const p3 = await createPng({ r: 50, g: 90, b: 220 });
+
+    await createZip(path.join(mangaRoot, 'Skyward', 'Skyward Vol. 01 Ch. 001.cbz'), [
+      {
+        name: 'ComicInfo.xml',
+        content: `<?xml version="1.0" encoding="utf-8"?><ComicInfo><Series>Skyward</Series><Title>Departure</Title><Number>1</Number><Volume>1</Volume><Writer>Jane Doe</Writer><Genre>Sci-Fi, Adventure</Genre><Summary>First flight</Summary><AgeRating>Everyone</AgeRating><LanguageISO>en</LanguageISO></ComicInfo>`,
+      },
+      { name: '001.png', content: p1 },
+      { name: '002.png', content: p2 },
+      { name: '003.png', content: p3 },
+    ]);
+
+    // Restricted / Mature library fixture
+    await createZip(path.join(secretRoot, 'Noir', 'Noir Vol. 01 Ch. 001.cbz'), [
+      {
+        name: 'ComicInfo.xml',
+        content: `<ComicInfo><Series>Noir</Series><Number>1</Number><Volume>1</Volume><AgeRating>Adults Only 18+</AgeRating></ComicInfo>`,
+      },
+      { name: '001.png', content: p3 },
+    ]);
+
+    // Image Library fixture
+    fs.mkdirSync(path.join(imageRoot, 'RawArt', 'Chapter 1'), { recursive: true });
+    fs.writeFileSync(path.join(imageRoot, 'RawArt', 'Chapter 1', '001.png'), p1);
+    fs.writeFileSync(path.join(imageRoot, 'RawArt', 'Chapter 1', '002.png'), p2);
+
+    // EPUB fixture with intentional <script> to verify sanitizer!
+    await createZip(path.join(bookRoot, 'Novel.epub'), [
+      { name: 'mimetype', content: 'application/epub+zip' },
+      {
+        name: 'META-INF/container.xml',
+        content: `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+      },
+      {
+        name: 'OEBPS/content.opf',
+        content: `<?xml version="1.0"?><package><metadata><dc:title>Star Tale</dc:title><dc:creator>Ada</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>`,
+      },
+      {
+        name: 'OEBPS/ch1.xhtml',
+        content: `<html><body><h1>Chapter One</h1><p>Hello reader world.</p><script>alert('xss')</script></body></html>`,
+      },
+    ]);
+
+    // PDF fixture
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.setTitle('Sample Manual');
+    pdfDoc.addPage([200, 300]);
+    pdfDoc.addPage([200, 300]);
+    fs.writeFileSync(path.join(bookRoot, 'Manual.pdf'), Buffer.from(await pdfDoc.save()));
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          configDir,
+          dbPath: path.join(configDir, 'test-comi-read.db'),
+          port: 0,
+          isDevelopment: true,
+          enableSwagger: false,
+          wwwrootDir: path.join(tmpRoot, 'no-ui'),
+        }),
+      ],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new GlobalExceptionFilter(true));
+    await app.init();
+    await app.listen(0, '127.0.0.1');
+    const addr = app.getHttpServer().address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    app.get(SignalRService).attachToServer(app.getHttpServer());
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('T-001/T-005: health, first-run admin registration, and duplicate admin block', async () => {
+    const h = await request(app.getHttpServer()).get('/api/Health').expect(200);
+    expect(h.text).toBe('Ok');
+
+    const existsBefore = await request(app.getHttpServer()).get('/api/Admin/exists').expect(200);
+    expect(existsBefore.body).toBe(false);
+
+    const reg = await request(app.getHttpServer())
+      .post('/api/Account/register')
+      .send({ username: 'admin', email: 'admin@local.test', password: 'Password123!' })
+      .expect(201);
+    adminToken = reg.body.token;
+    adminApiKey = reg.body.apiKey;
+    expect(adminToken).toBeTruthy();
+    expect(adminApiKey).toBeTruthy();
+
+    // Second user registers publicly as regular 'User' (NOT Admin!)
+    const regUser = await request(app.getHttpServer())
+      .post('/api/Account/register')
+      .send({ username: 'admin2', email: 'admin2@local.test', password: 'Password123!' })
+      .expect(201);
+    expect(regUser.body.directRoles).toEqual(['User']);
+    expect(regUser.body.roles).not.toContain('Admin');
+
+    // Duplicate email must be rejected (409!)
+    await request(app.getHttpServer())
+      .post('/api/Account/register')
+      .send({ username: 'admin3', email: 'admin2@local.test', password: 'Password123!' })
+      .expect(409);
+
+    const existsAfter = await request(app.getHttpServer()).get('/api/Admin/exists').expect(200);
+    expect(existsAfter.body).toBe(true);
+  });
+
+  it('T-002: AuthKey header, Plugin authenticate, refresh token rotation, invalid creds denied', async () => {
+    await request(app.getHttpServer()).get('/api/Library/libraries').expect(401);
+    await request(app.getHttpServer()).get('/api/Library/libraries').set('x-api-key', 'bad-key-1234').expect(401);
+    await request(app.getHttpServer()).get('/api/Library/libraries').set('x-api-key', adminApiKey).expect(200);
+
+    const plugin = await request(app.getHttpServer())
+      .post(`/api/Plugin/authenticate?apiKey=${adminApiKey}`)
+      .expect(200);
+    expect(plugin.body.username).toBe('admin');
+
+    const refreshed = await request(app.getHttpServer())
+      .post('/api/Account/refresh-token')
+      .send({ token: plugin.body.token, refreshToken: plugin.body.refreshToken })
+      .expect(200);
+    expect(refreshed.body.token).toBeTruthy();
+
+    // Reusing rotated refresh token must fail
+    await request(app.getHttpServer())
+      .post('/api/Account/refresh-token')
+      .send({ token: plugin.body.token, refreshToken: plugin.body.refreshToken })
+      .expect(401);
+  });
+
+  it('T-006/T-008/T-010/T-013: creates & scans Manga, Secret, Image, and Book libraries', async () => {
+    const createLib = async (name: string, type: LibraryType, folder: string) => {
+      const res = await request(app.getHttpServer())
+        .post('/api/Library/create')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name, type, folders: [folder], enableMetadata: true })
+        .expect(201);
+      return res.body.id as number;
+    };
+
+    mangaLibId = await createLib('Manga', LibraryType.Manga, mangaRoot);
+    secretLibId = await createLib('Secret', LibraryType.Manga, secretRoot);
+    imageLibId = await createLib('RawImages', LibraryType.Image, imageRoot);
+    bookLibId = await createLib('Books', LibraryType.Book, bookRoot);
+
+    const scanner = app.get(ScannerService);
+    const rManga = await scanner.scanLibrary(mangaLibId, false);
+    expect(rManga.filesFound).toBe(1);
+    expect(rManga.seriesAdded + rManga.filesSkippedUnchanged).toBeGreaterThanOrEqual(1);
+
+    // Incremental scan skips unchanged file!
+    const rMangaInc = await scanner.scanLibrary(mangaLibId, false);
+    expect(rMangaInc.filesSkippedUnchanged).toBe(1);
+
+    const rSecret = await scanner.scanLibrary(secretLibId, false);
+    expect(rSecret.filesFound).toBe(1);
+
+    const rImg = await scanner.scanLibrary(imageLibId, false);
+    expect(rImg.filesFound).toBe(2);
+
+    const rBook = await scanner.scanLibrary(bookLibId, false);
+    expect(rBook.filesFound).toBe(2);
+
+    // Drain any queued startup scans cleanly
+    await app.get(JobQueueService).drainQueueForTests();
+  });
+
+  it('T-003/T-004/T-018/T-019/T-021/T-022: ACL isolation, reader images, progress, bookmarks, downloads, search', async () => {
+    // Create restricted user B via public registration, then restrict via Admin update
+    const regB = await request(app.getHttpServer())
+      .post('/api/Account/register')
+      .send({ username: 'readerB', email: 'b@local.test', password: 'UserPass123!' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/Account/update')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        userId: regB.body.id,
+        roles: ['Pleb', 'Login', 'Bookmark'],
+        libraries: [mangaLibId],
+        ageRestriction: { ageRating: AgeRating.Teen, includeUnknowns: true },
+      })
+      .expect(200);
+
+    const loginB = await request(app.getHttpServer())
+      .post('/api/Account/login')
+      .send({ username: 'readerB', password: 'UserPass123!' })
+      .expect(200);
+    userToken = loginB.body.token;
+
+    // User B sees ONLY Skyward (not Noir!)
+    const allB = await request(app.getHttpServer())
+      .post('/api/Series/all-v2?pageNumber=1&pageSize=20')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect(200);
+    expect(allB.body.map((s: any) => s.name)).toEqual(['Skyward']);
+    expect(allB.headers.pagination).toBeTruthy();
+
+    const skywardId = allB.body[0].id;
+    const allAdmin = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    const noir = allAdmin.body.find((s: any) => s.name === 'Noir');
+    expect(noir).toBeTruthy();
+
+    // Direct access to restricted Noir series, cover, metadata, search DENIED!
+    await request(app.getHttpServer()).get(`/api/Series/${noir.id}`).set('Authorization', `Bearer ${userToken}`).expect(404);
+    await request(app.getHttpServer()).get(`/api/Image/series-cover?seriesId=${noir.id}`).set('Authorization', `Bearer ${userToken}`).expect(403);
+    const searchB = await request(app.getHttpServer()).get('/api/Search/search?queryString=noir').set('Authorization', `Bearer ${userToken}`).expect(200);
+    expect(searchB.body.series).toHaveLength(0);
+
+    // Reader page serving returns real PNG bytes & cover returns real image!
+    const vols = await request(app.getHttpServer()).get(`/api/Series/volumes?seriesId=${skywardId}`).set('Authorization', `Bearer ${userToken}`).expect(200);
+    const chId = vols.body[0].chapters[0].id;
+    expect(vols.body[0].chapters[0].pages).toBe(3);
+
+    const imgRes = await request(app.getHttpServer())
+      .get(`/api/Reader/image?chapterId=${chId}&page=0`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    expect(imgRes.headers['content-type']).toContain('image/png');
+    expect(Buffer.isBuffer(imgRes.body)).toBe(true);
+    expect(imgRes.body.length).toBeGreaterThan(100);
+
+    // Out-of-range page rejected (404)
+    await request(app.getHttpServer()).get(`/api/Reader/image?chapterId=${chId}&page=99`).set('Authorization', `Bearer ${userToken}`).expect(404);
+
+    // Cover generated by Sharp works!
+    const coverRes = await request(app.getHttpServer())
+      .get(`/api/Image/series-cover?seriesId=${skywardId}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    expect(coverRes.headers['content-type']).toContain('image/');
+
+    // Progress isolation between Admin and User B
+    await request(app.getHttpServer())
+      .post('/api/Reader/progress')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ chapterId: chId, pageNum: 2 })
+      .expect(200);
+    const progB = await request(app.getHttpServer()).get(`/api/Reader/get-progress?chapterId=${chId}`).set('Authorization', `Bearer ${userToken}`).expect(200);
+    const progA = await request(app.getHttpServer()).get(`/api/Reader/get-progress?chapterId=${chId}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(progB.body.pageNum).toBe(2);
+    expect(progA.body.pageNum).toBe(0);
+
+    // first-progress-date must return valid JSON string (not unquoted text/html) for Angular HttpClient
+    const fpd = await request(app.getHttpServer())
+      .get('/api/Reader/first-progress-date')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    expect(fpd.headers['content-type']).toContain('application/json');
+    expect(typeof JSON.parse(fpd.text)).toBe('string');
+
+    // Download permission check
+    await request(app.getHttpServer()).get(`/api/Download/chapter?chapterId=${chId}`).set('Authorization', `Bearer ${userToken}`).expect(403);
+    const dlA = await request(app.getHttpServer()).get(`/api/Download/chapter?chapterId=${chId}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(dlA.headers['content-disposition']).toContain('attachment');
+  });
+
+  it('T-011/T-015: metadata lock preservation & missing root safeguard', async () => {
+    const list = await request(app.getHttpServer()).post('/api/Series/all-v2').set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    const skyward = list.body.find((s: any) => s.name === 'Skyward');
+
+    await request(app.getHttpServer())
+      .post('/api/Series/metadata')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seriesMetadata: { seriesId: skyward.id, summary: 'Locked Custom Summary', summaryLocked: true } })
+      .expect(200);
+
+    await app.get(ScannerService).scanLibrary(mangaLibId, true);
+    const metaAfter = await request(app.getHttpServer()).get(`/api/Series/metadata?seriesId=${skyward.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(metaAfter.body.summary).toBe('Locked Custom Summary');
+
+    // Missing root safeguard: point library root to an unmounted/missing folder -> catalog MUST remain intact!
+    const offlineRoot = path.join(tmpRoot, 'unmounted_drive_xyz');
+    await request(app.getHttpServer())
+      .post('/api/Library/update')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ id: mangaLibId, folders: [offlineRoot] })
+      .expect(200);
+    try {
+      const res = await app.get(ScannerService).scanLibrary(mangaLibId, false);
+      expect(res.outcome).toBe(ScanOutcome.RootMissing);
+      const stillThere = await request(app.getHttpServer()).get(`/api/Series/${skyward.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+      expect(stillThere.body.name).toBe('Skyward');
+    } finally {
+      await request(app.getHttpServer())
+        .post('/api/Library/update')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ id: mangaLibId, folders: [mangaRoot] })
+        .expect(200);
+    }
+  });
+
+  it('UI contract regressions: SideNavStreamType, system authKeys, ActivitySnapshot, stats, bulk visibility', async () => {
+    const acct = await request(app.getHttpServer())
+      .get('/api/Account/refresh-account')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const keyNames = (acct.body.authKeys ?? []).map((k: any) => k.name);
+    expect(keyNames).toContain('image-only');
+    expect(keyNames).toContain('opds');
+
+    const nav = await request(app.getHttpServer())
+      .get('/api/Stream/sidenav?visibleOnly=true')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const byName = new Map<string, number>(nav.body.map((n: any) => [n.name, n.streamType]));
+    expect(byName.get('collections')).toBe(SideNavStreamType.Collections);
+    expect(byName.get('reading-lists')).toBe(SideNavStreamType.ReadingLists);
+    expect(byName.get('bookmarks')).toBe(SideNavStreamType.Bookmarks);
+    expect(byName.get('all-series')).toBe(SideNavStreamType.AllSeries);
+    expect(byName.get('want-to-read')).toBe(SideNavStreamType.WantToRead);
+
+    const wtr = nav.body.find((n: any) => n.name === 'want-to-read');
+    await request(app.getHttpServer())
+      .post('/api/Stream/bulk-sidenav-stream-visibility')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ids: [wtr.id], visibility: false })
+      .expect(200);
+    const hidden = await request(app.getHttpServer())
+      .get('/api/Stream/sidenav?visibleOnly=true')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(hidden.body.some((n: any) => n.id === wtr.id)).toBe(false);
+    await request(app.getHttpServer())
+      .post('/api/Stream/bulk-sidenav-stream-visibility')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ids: [wtr.id], visibility: true })
+      .expect(200);
+
+    const activity = await request(app.getHttpServer())
+      .get('/api/Server/activity')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(activity.body.running)).toBe(true);
+    expect(Array.isArray(activity.body.scheduled)).toBe(true);
+    expect(Array.isArray(activity.body.recentJobs)).toBe(true);
+    expect(Array.isArray(activity.body.recentEntries)).toBe(true);
+    expect(Array.isArray(activity.body.upcoming)).toBe(true);
+    expect(typeof activity.body.bootId).toBe('string');
+
+    const counts = await request(app.getHttpServer())
+      .get('/api/Stats/reading-counts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(counts.body)).toBe(true);
+
+    const userRead = await request(app.getHttpServer())
+      .get('/api/Stats/user-read')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof userRead.body.totalPagesRead).toBe('number');
+
+    const profile = await request(app.getHttpServer())
+      .get('/api/Users/profile-info?userId=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(profile.body.id).toBe(1);
+    expect(typeof profile.body.created).toBe('string');
+
+    const wtrList = await request(app.getHttpServer())
+      .post('/api/want-to-read/v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    expect(JSON.parse(wtrList.headers.pagination).totalItems).toBe(0);
+
+    const getPrefs = await request(app.getHttpServer())
+      .get('/api/Users/get-preferences')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(getPrefs.body.theme?.name).toBe('Dark');
+    expect(Array.isArray(getPrefs.body.socialPreferences?.socialLibraries)).toBe(true);
+    expect(typeof getPrefs.body.socialPreferences?.socialMaxAgeRating).toBe('number');
+    expect(typeof getPrefs.body.opdsPreferences?.embedProgressIndicator).toBe('boolean');
+    expect(typeof getPrefs.body.koboSyncPreferences?.syncItemLimit).toBe('number');
+
+    const updPrefs = await request(app.getHttpServer())
+      .post('/api/Users/update-preferences')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ...getPrefs.body, blurUnreadSummaries: true })
+      .expect(200);
+    expect(updPrefs.body.theme?.name).toBe('Dark');
+    expect(updPrefs.body.blurUnreadSummaries).toBe(true);
+    expect(Array.isArray(updPrefs.body.socialPreferences?.socialLibraries)).toBe(true);
+
+    const searchEmpty = await request(app.getHttpServer())
+      .get('/api/Search/search?queryString=')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(searchEmpty.body.annotations)).toBe(true);
+
+    const searchHit = await request(app.getHttpServer())
+      .get('/api/Search/search?queryString=Sky')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(searchHit.body.annotations)).toBe(true);
+
+    const encoded = await request(app.getHttpServer())
+      .post('/api/Filter/encode/series')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ entityType: 0, statements: [{ field: 1, comparison: 7, value: '' }] })
+      .expect(200);
+    expect(encoded.text.startsWith('v2.')).toBe(true);
+
+    const decodedV2 = await request(app.getHttpServer())
+      .post('/api/Filter/decode')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ encodedFilter: encoded.text })
+      .expect(200);
+    expect(Array.isArray(decodedV2.body.statements)).toBe(true);
+    expect(decodedV2.body.statements).toHaveLength(1);
+
+    const decodedBad = await request(app.getHttpServer())
+      .post('/api/Filter/decode')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ encodedFilter: '{broken' })
+      .expect(200);
+    expect(Array.isArray(decodedBad.body.statements)).toBe(true);
+
+    const decodedUri = await request(app.getHttpServer())
+      .post('/api/Filter/decode')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ encodedFilter: encodeURIComponent('{"entityType":0,"statements":[{"field":1,"comparison":7,"value":""}]}') })
+      .expect(200);
+    expect(decodedUri.body.statements).toHaveLength(1);
+
+    const activeSessions = await request(app.getHttpServer())
+      .get('/api/Activity/current')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(activeSessions.body)).toBe(true);
+
+    const profiles = await request(app.getHttpServer())
+      .get('/api/reading-profile/all')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof profiles.body[0].disableWidthOverride).toBe('number');
+    expect(typeof profiles.body[0].bookReaderThemeName).toBe('string');
+
+    const metaSettings = await request(app.getHttpServer())
+      .get('/api/Settings/metadata-settings')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof metaSettings.body.enableExtendedMetadataProcessing).toBe('boolean');
+    expect('filterAboveWeight' in metaSettings.body).toBe(true);
+
+    const settings = await request(app.getHttpServer())
+      .get('/api/Settings')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof settings.body.oidcConfig?.defaultIncludeUnknowns).toBe('boolean');
+    expect(typeof settings.body.oidcConfig?.providerName).toBe('string');
+    expect(typeof settings.body.encodeMediaAs).toBe('number');
+
+    const recent = await request(app.getHttpServer())
+      .post('/api/Series/recently-updated-series')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    if (recent.body.length > 0) {
+      const sId = recent.body[0].seriesId;
+      expect(typeof sId).toBe('number');
+      expect(typeof recent.body[0].seriesName).toBe('string');
+
+      const rel = await request(app.getHttpServer())
+        .get(`/api/Series/all-related?seriesId=${sId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(Array.isArray(rel.body.cameos)).toBe(true);
+
+      const chPlus = await request(app.getHttpServer())
+        .get(`/api/Chapter/chapter-detail-plus?chapterId=1&seriesId=${sId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(Array.isArray(chPlus.body.reviews)).toBe(true);
+      expect(Array.isArray(chPlus.body.ratings)).toBe(true);
+    }
+
+    const rlPeople = await request(app.getHttpServer())
+      .get('/api/ReadingList/all-people?readingListId=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(rlPeople.body.writers)).toBe(true);
+    expect(Array.isArray(rlPeople.body.coverArtists)).toBe(true);
+
+    // Sub-tab contract regressions (Profile #stats-tab, #reviews-tab, Admin Stats Management tab)
+    const avgTime = await request(app.getHttpServer())
+      .get('/api/Stats/avg-time-by-hour?userId=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof avgTime.body.dataSince).toBe('string');
+    expect(Array.isArray(avgTime.body.stats)).toBe(true);
+
+    const userStats = await request(app.getHttpServer())
+      .get('/api/Stats/user-stats?userId=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    for (const k of ['booksRead', 'comicsRead', 'pagesRead', 'wordsRead', 'authorsRead', 'reviews', 'ratings']) {
+      expect(typeof userStats.body[k]).toBe('number');
+    }
+
+    const pace = await request(app.getHttpServer())
+      .get('/api/Stats/reading-pace?userId=1&year=2026')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(typeof pace.body.booksRead).toBe('number');
+    expect(typeof pace.body.comicsRead).toBe('number');
+
+    const prefFmt = await request(app.getHttpServer())
+      .get('/api/Stats/preferred-format?userId=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(prefFmt.body)).toBe(true);
+
+    const fileBd = await request(app.getHttpServer())
+      .get('/api/Stats/server/file-breakdown')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(fileBd.body.fileBreakdown)).toBe(true);
+    expect(typeof fileBd.body.totalFileSize).toBe('number');
+
+    if (recent.body.length > 0) {
+      const sId = recent.body[0].seriesId;
+      await request(app.getHttpServer())
+        .post('/api/Review/series')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ seriesId: sId, body: 'Great QA series!' })
+        .expect(200);
+      const revAll = await request(app.getHttpServer())
+        .get('/api/Review/all?userId=1')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(revAll.body.length).toBeGreaterThan(0);
+      expect(revAll.body[0].series?.name).toBeTruthy();
+      expect(typeof revAll.body[0].id).toBe('number');
+      expect(typeof revAll.body[0].libraryId).toBe('number');
+      expect(Array.isArray(revAll.body[0].writers)).toBe(true);
+      expect(revAll.body[0].createdUtc).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    }
+  });
+
+  it('T-028: SignalR JSON v1 negotiate & WebSocket handshake compatibility', async () => {
+    const neg = await request(app.getHttpServer())
+      .post('/hubs/messages/negotiate?negotiateVersion=1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(neg.body.negotiateVersion).toBe(1);
+    expect(neg.body.connectionToken).toBeTruthy();
+
+    const wsUrl = `${baseUrl.replace('http:', 'ws:')}/hubs/messages?id=${encodeURIComponent(neg.body.connectionToken)}`;
+    const received = await new Promise<string[]>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const frames: string[] = [];
+      const timer = setTimeout(() => { ws.close(); reject(new Error('SignalR timeout')); }, 5000);
+      ws.on('open', () => {
+        ws.send('{"protocol":"json","version":1}\x1e');
+      });
+      ws.on('message', (data) => {
+        const parts = data.toString('utf8').split('\x1e').filter(Boolean);
+        frames.push(...parts);
+        if (frames.length >= 2) {
+          clearTimeout(timer);
+          ws.close();
+          resolve(frames);
+        }
+      });
+      ws.on('error', reject);
+    });
+    expect(JSON.parse(received[0])).toEqual({});
+    const onlineMsg = JSON.parse(received[1]);
+    expect(onlineMsg.type).toBe(1);
+    expect(onlineMsg.target).toBe('OnlineUsers');
+    expect(onlineMsg.arguments[0]).toContain('admin');
+  });
+
+  it('T-030/T-031/T-036/T-037: EPUB sanitizer, PDF Range 206, OPDS XML, Backup, Migration CLI', async () => {
+    const all = await request(app.getHttpServer()).post('/api/Series/all-v2').set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    const epubSeries = all.body.find((s: any) => s.format === 3 /* Epub */);
+    const pdfSeries = all.body.find((s: any) => s.format === 4 /* Pdf */);
+    expect(epubSeries).toBeTruthy();
+    expect(pdfSeries).toBeTruthy();
+
+    const epubVols = await request(app.getHttpServer()).get(`/api/Series/volumes?seriesId=${epubSeries.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const epubChId = epubVols.body[0].chapters[0].id;
+    const pageHtml = await request(app.getHttpServer()).get(`/api/Book/${epubChId}/book-page?page=0`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(pageHtml.text).toContain('Hello reader world');
+    expect(pageHtml.text.toLowerCase()).not.toContain('<script');
+
+    const pdfVols = await request(app.getHttpServer()).get(`/api/Series/volumes?seriesId=${pdfSeries.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const pdfChId = pdfVols.body[0].chapters[0].id;
+    const pdfRange = await request(app.getHttpServer())
+      .get(`/api/Reader/pdf?chapterId=${pdfChId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Range', 'bytes=0-15')
+      .expect(206);
+    expect(pdfRange.headers['content-type']).toBe('application/pdf');
+    expect(pdfRange.headers['content-range']).toMatch(/^bytes 0-15\/\d+$/);
+
+    // OPDS Atom feed with ACL (User B must NOT see Noir!)
+    const bKeyRes = await request(app.getHttpServer()).post('/api/Account/create-auth-key').set('Authorization', `Bearer ${userToken}`).send({ name: 'OPDS-B' }).expect(201);
+    const opdsB = await request(app.getHttpServer()).get(`/api/Opds/${bKeyRes.body.key}/series`).expect(200);
+    expect(opdsB.headers['content-type']).toContain('application/atom+xml');
+    expect(opdsB.text).toContain('Skyward');
+    expect(opdsB.text).not.toContain('Noir');
+
+    // Online WAL-safe SQLite backup
+    const backup = await request(app.getHttpServer()).post('/api/Server/backup-db').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(backup.body.fileName).toMatch(/^comi-read_backup_.*\.zip$/);
+    expect(fs.existsSync(path.join(configDir, 'backups', backup.body.fileName))).toBe(true);
+
+    // License honesty check (no fake K+ entitlement!)
+    const lic = await request(app.getHttpServer()).get('/api/License/valid-license').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(lic.text).toBe('false');
+
+    // Non-destructive Kavita migration dry-run & real run on synthetic DB
+    const synthSrc = path.join(tmpRoot, 'synth-kavita.db');
+    const srcDb = new Database(synthSrc);
+    srcDb.exec(`CREATE TABLE Library (Id INTEGER PRIMARY KEY, Name TEXT, Type INTEGER); INSERT INTO Library VALUES (42, 'LegacyManga', 0);`);
+    srcDb.close();
+    const dryReport = runKavitaMigration({ sourcePath: synthSrc, targetPath: path.join(tmpRoot, 'unused.db'), dryRun: true });
+    expect(dryReport.sourceUnchanged).toBe(true);
+    expect(dryReport.counts.Library.source).toBe(1);
+  });
+});

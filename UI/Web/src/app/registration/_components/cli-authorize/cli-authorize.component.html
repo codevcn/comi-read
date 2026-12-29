@@ -1,0 +1,66 @@
+<app-splash-container>
+  <ng-container title>
+    <h1>Cấp quyền ứng dụng</h1>
+  </ng-container>
+
+  <ng-container body>
+    @if (errorMsg()) {
+      <div class="alert alert-danger" role="alert">
+        {{ errorMsg() }}
+      </div>
+      <a class="btn btn-secondary w-100" href="/home">Quay về trang chủ</a>
+    } @else if (completed()) {
+      <div class="alert alert-success" role="status">
+        Đã cấp quyền thành công! Đang chuyển hướng về {{ clientId() }}...
+      </div>
+      <p class="auth-note mb-0">Bạn có thể đóng tab trình duyệt này sau khi ứng dụng xác nhận đã đăng nhập.</p>
+    } @else if (denied()) {
+      <div class="alert alert-warning" role="status">
+        Đã từ chối yêu cầu đăng nhập cho {{ clientId() }}.
+      </div>
+      <a class="btn btn-secondary w-100" href="/home">Quay về trang chủ</a>
+    } @else {
+      <div class="auth-summary">
+        <div class="auth-row">
+          <span class="auth-label">Ứng dụng</span>
+          <strong class="auth-value">{{ clientId() }}</strong>
+        </div>
+        <div class="auth-row">
+          <span class="auth-label">Thiết bị</span>
+          <strong class="auth-value">{{ deviceName() }}</strong>
+        </div>
+        <div class="auth-row">
+          <span class="auth-label">Tài khoản</span>
+          <strong class="auth-value">{{ accountService.username() }}</strong>
+        </div>
+        <div class="auth-row">
+          <span class="auth-label">Quyền (scope)</span>
+          <strong class="auth-value">{{ scope() }}</strong>
+        </div>
+      </div>
+
+      @if (!accountService.hasUploadRole()) {
+        <div class="alert alert-warning mt-3" role="alert">
+          Chỉ tài khoản có quyền <strong>Upload</strong> mới có thể cấp quyền tải truyện cho CLI/GUI.
+        </div>
+      } @else {
+        <p class="auth-note mt-3">
+          Ứng dụng sẽ nhận bộ token chuẩn OIDC + PKCE (S256): <code>access_token</code> ngắn hạn (1 giờ), <code>id_token</code> ký RS256 và <code>refresh_token</code> (90 ngày, lưu bảo mật trong Windows Credential Manager và thu hồi ngay khi đăng xuất).
+        </p>
+      }
+
+      <div class="d-flex gap-2 mt-4">
+        <button type="button" class="btn btn-secondary flex-fill" (click)="deny()" [disabled]="loading()">
+          Hủy
+        </button>
+        <button type="button" class="btn btn-primary flex-fill" (click)="approve()" [disabled]="loading() || !accountService.hasUploadRole()">
+          @if (loading()) {
+            Đang cấp quyền...
+          } @else {
+            Cho phép đăng nhập
+          }
+        </button>
+      </div>
+    }
+  </ng-container>
+</app-splash-container>

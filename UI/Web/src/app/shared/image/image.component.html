@@ -1,0 +1,13 @@
+<img class="img-placeholder"
+     [class.fade-in]="!hasErrored()"
+     [class.loaded]="loaded()"
+     [class.d-none]="hasErrored() && hideOnError()"
+     [style]="{ 'object-fit': objectFit() }"
+     #img
+     alt=""
+     aria-hidden="true"
+     loading="lazy"
+     decoding="async"
+     [attr.src]="src() || null"
+     (load)="onLoad()"
+     (error)="onError()">

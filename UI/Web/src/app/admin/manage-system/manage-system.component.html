@@ -1,0 +1,50 @@
+<ng-container *transloco="let t; prefix: 'manage-system'">
+  @if (serverInfo) {
+    <div class="mb-3">
+      <h3>{{t('title')}}</h3>
+
+      <div class="row">
+        <div class="col-4">
+          <div>{{t('version-title')}}</div>
+          <div>{{serverInfo.kavitaVersion}}</div>
+        </div>
+
+        <div class="col-4">
+          <div>{{t('installId-title')}}</div>
+          <div>{{serverInfo.installId}}</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-4">
+          <div>{{t('first-install-version-title')}}</div>
+          <div>{{serverInfo.firstInstallVersion}}</div>
+        </div>
+
+        <div class="col-4">
+          <div>{{t('first-install-date-title')}}</div>
+          <div>{{serverInfo.firstInstallDate | utcToLocalTime:'shortDate'}}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="setting-section-break"></div>
+  }
+
+  <div class="mb-3">
+    <h3>{{t('more-info-title')}}</h3>
+    <div class="row">
+      <div class="col-4">{{t('original-project-title')}}</div>
+      <div class="col">
+        <a routerLink="/settings" fragment="admin-original-project">{{t('original-project-link')}}</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="setting-section-break"></div>
+
+  <div>
+    <h3>{{t('updates-title')}}</h3>
+    <app-changelog />
+  </div>
+</ng-container>
