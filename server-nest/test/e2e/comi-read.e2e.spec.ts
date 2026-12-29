@@ -701,4 +701,90 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
     expect(dryReport.sourceUnchanged).toBe(true);
     expect(dryReport.counts.Library.source).toBe(1);
   });
+
+  it('MangaReader chapter-info doublePairs + implicit reading profile with null widthOverride (Swipe Enabled)', async () => {
+    const list = await request(app.getHttpServer()).post('/api/Series/all-v2').set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    const skyward = list.body.find((s: any) => s.name === 'Skyward');
+    expect(skyward).toBeTruthy();
+
+    const vols = await request(app.getHttpServer())
+      .get(`/api/Series/volumes?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const chId = vols.body[0].chapters[0].id;
+
+    // 1. chapter-info must include doublePairs (object) and pageDimensions for CBZ archive
+    const chInfo = await request(app.getHttpServer())
+      .get(`/api/Reader/chapter-info?chapterId=${chId}&includeDimensions=true`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(chInfo.body.doublePairs).toBeDefined();
+    expect(typeof chInfo.body.doublePairs).toBe('object');
+    expect(Array.isArray(chInfo.body.pageDimensions)).toBe(true);
+    expect(chInfo.body.pageDimensions.length).toBe(3);
+
+    // 2. Load effective profile -> Default (widthOverride: null, disableWidthOverride: 0)
+    const initialProf = await request(app.getHttpServer())
+      .get(`/api/reading-profile/${mangaLibId}/${skyward.id}?skipImplicit=false`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(initialProf.body.kind).toBe(0); // Default
+    expect(initialProf.body.widthOverride).toBeNull();
+    expect(initialProf.body.swipeToPaginate).toBe(false);
+
+    // 3. Toggle Swipe Enabled with widthOverride: null & disableWidthOverride: 768 -> MUST return 200 (never 500 NOT NULL!)
+    const impRes = await request(app.getHttpServer())
+      .post(`/api/reading-profile/series?seriesId=${skyward.id}&libraryId=${mangaLibId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        ...initialProf.body,
+        swipeToPaginate: true,
+        widthOverride: null,
+        disableWidthOverride: 768,
+      })
+      .expect(200);
+    expect(impRes.body.kind).toBe(2); // Implicit
+    expect(impRes.body.swipeToPaginate).toBe(true);
+    expect(impRes.body.widthOverride).toBeNull();
+    expect(impRes.body.disableWidthOverride).toBe(768);
+    expect(impRes.body.seriesIds).toContain(skyward.id);
+
+    // 4. Subsequent toggle updates same implicit profile rather than duplicating, and skipImplicit=true returns Default
+    const impRes2 = await request(app.getHttpServer())
+      .post(`/api/reading-profile/series?seriesId=${skyward.id}&libraryId=${mangaLibId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ...impRes.body, autoCloseMenu: true, widthOverride: null })
+      .expect(200);
+    expect(impRes2.body.id).toBe(impRes.body.id);
+    expect(impRes2.body.autoCloseMenu).toBe(true);
+
+    const parentOnly = await request(app.getHttpServer())
+      .get(`/api/reading-profile/${mangaLibId}/${skyward.id}?skipImplicit=true`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(parentOnly.body.kind).toBe(0); // Default
+    expect(parentOnly.body.swipeToPaginate).toBe(false);
+
+    // GET /all excludes Implicit
+    const allProfs = await request(app.getHttpServer())
+      .get('/api/reading-profile/all')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(allProfs.body.some((p: any) => p.id === impRes.body.id)).toBe(false);
+
+    // Promote implicit -> User profile via query param
+    const promoted = await request(app.getHttpServer())
+      .post(`/api/reading-profile/promote?profileId=${impRes.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    expect(promoted.body.kind).toBe(1); // User
+    expect(promoted.body.swipeToPaginate).toBe(true);
+
+    // Cleanup promoted profile binding
+    await request(app.getHttpServer())
+      .delete(`/api/reading-profile?profileId=${promoted.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+  });
 });

@@ -27,26 +27,27 @@ export class MangaReaderService {
 
   load(chapterInfo: ChapterInfo | BookmarkInfo) {
     this.pageDimensions = {};
-    chapterInfo.pageDimensions!.forEach(d => {
+    (chapterInfo.pageDimensions ?? []).forEach(d => {
       this.pageDimensions[d.pageNumber] = {
         height: d.height,
         width: d.width,
         isWide: d.isWide
       };
     });
-    this.pairs = chapterInfo.doublePairs!;
+    this.pairs = chapterInfo.doublePairs ?? {};
   }
 
   adjustForDoubleReader(page: number) {
     if (this.hasPageOffset === true) {
       return Math.floor(page / 2) * 2;
     }
-    if (!this.pairs.hasOwnProperty(page)) return page;
-    return this.pairs[page];
+    const pairs = this.pairs ?? {};
+    if (!Object.prototype.hasOwnProperty.call(pairs, page)) return page;
+    return pairs[page];
   }
 
   getPageDimensions(pageNum: number) {
-    if (!this.pageDimensions.hasOwnProperty(pageNum)) return null;
+    if (!Object.prototype.hasOwnProperty.call(this.pageDimensions ?? {}, pageNum)) return null;
     return this.pageDimensions[pageNum];
   }
 
@@ -55,7 +56,7 @@ export class MangaReaderService {
    * @param pageNum Page number - Expected to call loadPageDimensions before this call
    */
   isWidePage(pageNum: number) {
-    if (!this.pageDimensions.hasOwnProperty(pageNum)) return false;
+    if (!Object.prototype.hasOwnProperty.call(this.pageDimensions ?? {}, pageNum)) return false;
     return this.pageDimensions[pageNum].isWide;
   }
 

@@ -325,7 +325,7 @@ export class AppUserReadingProfile {
   @Column({ type: 'boolean', default: true }) allowAutomaticWebtoonReaderDetection: boolean;
   @Column({ type: 'text', default: '#000000' }) backgroundColor: string;
   @Column({ type: 'integer', default: 0 }) widthOverride: number;
-  @Column({ type: 'boolean', default: false }) disableWidthOverride: boolean;
+  @Column({ type: 'integer', default: 0 }) disableWidthOverride: number;
 
   // Book options
   @Column({ type: 'integer', default: 100 }) bookReaderFontSize: number;

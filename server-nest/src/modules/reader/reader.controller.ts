@@ -57,6 +57,11 @@ export class ReaderController {
     private readonly signalR: SignalRService,
   ) {}
 
+  private readonly chapterDimCache = new Map<
+    string,
+    Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }>
+  >();
+
   private async resolveChapterWithFiles(user: AuthenticatedRequest['user'], chapterId: number) {
     if (!(await this.accessControl.hasAccessToChapter(user!.userId, chapterId, user))) {
       throw new ForbiddenException('Access denied');
@@ -86,6 +91,31 @@ export class ReaderController {
     return null;
   }
 
+  private computeDoublePairs(
+    dimensions: Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }>,
+  ): Record<number, number> {
+    const pairs: Record<number, number> = {};
+    if (dimensions.length === 0) return pairs;
+    let pairStart = true;
+    let previousPage = dimensions[0];
+    pairs[previousPage.pageNumber] = previousPage.pageNumber;
+    for (let i = 1; i < dimensions.length; i++) {
+      const dim = dimensions[i];
+      if (dim.isWide) {
+        pairs[dim.pageNumber] = dim.pageNumber;
+        pairStart = true;
+      } else if (previousPage.isWide || previousPage.pageNumber === 0) {
+        pairs[dim.pageNumber] = dim.pageNumber;
+        pairStart = true;
+      } else {
+        pairs[dim.pageNumber] = pairStart ? dim.pageNumber - 1 : dim.pageNumber;
+        pairStart = !pairStart;
+      }
+      previousPage = dim;
+    }
+    return pairs;
+  }
+
   @Get('chapter-info')
   async getChapterInfo(
     @Req() req: AuthenticatedRequest,
@@ -101,22 +131,57 @@ export class ReaderController {
     const pageDimensions: Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }> = [];
 
     if (includeDimensions === 'true' && files.length > 0 && series.format !== MangaFormat.Epub && series.format !== MangaFormat.Pdf) {
-      let idx = 0;
-      for (const f of files.slice(0, 500)) {
-        if (f.format === MangaFormat.Image) {
-          try {
-            const buf = await fsp.readFile(f.filePath);
-            const dim = await this.imageService.getImageDimensions(buf);
-            pageDimensions.push({ pageNumber: idx, width: dim.width, height: dim.height, fileName: f.fileName, isWide: dim.width > dim.height });
-          } catch {
-            // ignore dimension error
+      const cacheKey = `${chapter.id}:${files.map((f) => `${f.id}:${f.bytes}`).join(',')}`;
+      const cached = this.chapterDimCache.get(cacheKey);
+      if (cached) {
+        pageDimensions.push(...cached);
+      } else {
+        let idx = 0;
+        for (const f of files.slice(0, 500)) {
+          if (f.format === MangaFormat.Image) {
+            try {
+              const buf = await fsp.readFile(f.filePath);
+              const dim = await this.imageService.getImageDimensions(buf);
+              pageDimensions.push({ pageNumber: idx, width: dim.width, height: dim.height, fileName: f.fileName, isWide: dim.width > dim.height });
+            } catch {
+              pageDimensions.push({ pageNumber: idx, width: 0, height: 0, fileName: f.fileName, isWide: false });
+            }
+            idx++;
+          } else if (f.format === MangaFormat.Archive) {
+            try {
+              const entries = await this.archive.listImagePages(f.filePath);
+              for (const entryName of entries.slice(0, 300)) {
+                try {
+                  const buf = await this.archive.readEntryBuffer(f.filePath, entryName);
+                  const dim = await this.imageService.getImageDimensions(buf);
+                  pageDimensions.push({
+                    pageNumber: idx,
+                    width: dim.width,
+                    height: dim.height,
+                    fileName: entryName,
+                    isWide: dim.width > dim.height,
+                  });
+                } catch {
+                  pageDimensions.push({ pageNumber: idx, width: 0, height: 0, fileName: entryName, isWide: false });
+                }
+                idx++;
+              }
+            } catch {
+              idx += f.pages;
+            }
+          } else {
+            idx += f.pages;
           }
-          idx++;
-        } else {
-          idx += f.pages;
         }
+        if (this.chapterDimCache.size >= 50) {
+          const oldest = this.chapterDimCache.keys().next().value;
+          if (oldest) this.chapterDimCache.delete(oldest);
+        }
+        this.chapterDimCache.set(cacheKey, [...pageDimensions]);
       }
     }
+
+    const doublePairs = this.computeDoublePairs(pageDimensions);
 
     return {
       chapterNumber: chapter.range,
@@ -133,8 +198,11 @@ export class ReaderController {
       isSpecial: chapter.isSpecial,
       subtitle: chapter.titleName ?? '',
       title: chapter.title ?? chapter.range,
+      seriesTotalPages: series.pages ?? chapter.pages,
+      seriesTotalPagesRead: progress?.pagesRead ?? 0,
       pagesRead: progress?.pagesRead ?? 0,
       pageDimensions,
+      doublePairs,
     };
   }
 
@@ -716,7 +784,7 @@ export class ReaderController {
       throw new NotFoundException('Series not found');
     }
     const pages = await this.bookmarkRepo.count({ where: { appUserId: req.user!.userId, seriesId: s.id } });
-    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: s.libraryId, pages };
+    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: s.libraryId, pages, pageDimensions: [], doublePairs: {} };
   }
 
   // Personal Table of Contents (PTOC)
