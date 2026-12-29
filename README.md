@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./brand-kit/logos/logo-on-dark-transparent.png">
-    <img alt="Comi Read Mascot Manga logo" src="./brand-kit/logos/logo-transparent.png" width="120">
-  </picture>
+  <img alt="Comi Read Mascot Manga logo" src="./brand-kit/logos/logo-circle-white.png" width="120">
 </p>
 
 <h1 align="center">Comi Read</h1>
