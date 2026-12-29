@@ -13,7 +13,6 @@
 
 | ID | Planned Work | Scope | Type | Status | Key Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| CR-01 | Windows installer script (e.g., Inno Setup / NSIS / WiX) using `app-icon.ico` | `scope:desktop` | `type:feature` | `backlog` | Icons are already embedded in both `.exe` files and staged at `dist/comi-read-client/app-icon.ico` |
 | CR-02 | Live `.NET` differential parity check for remaining endpoints | `scope:server` | `type:verify` | `backlog` | Requires a host with .NET SDK or Docker (`BLOCKED_ORACLE` on current dev host) |
 | CR-03 | Docker container build & runtime smoke test (`server-nest/Dockerfile` + `compose.yaml`) | `scope:infra` | `type:verify` | `backlog` | Requires Docker engine |
 | CR-04 | Medium-scale load benchmark (e.g., 20k pages) for scanner & reader memory bounds | `scope:server` | `type:verify` | `backlog` | Monitor VPS RAM ceiling (`512M` PM2 restart limit) |
@@ -27,7 +26,6 @@
 ## Open Design Questions
 
 - **UI Localization:** Should **Original Project → About Kavita** keep translated Vietnamese (`Dự án gốc → Giới thiệu Kavita`) or render literal `About Kavita` in Vietnamese locale?
-- **Desktop Installer:** Preferred packaging format (portable `.zip` vs. Inno Setup `.exe` installer vs. MSIX/WiX)?
 - **Public Libraries:** Should administrators be able to mark specific system libraries as auto-shared with newly self-registered `User` accounts?
 
 ## Completed Work

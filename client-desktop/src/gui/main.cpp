@@ -7,7 +7,7 @@
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Comi Read Client"));
-    QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QApplication::setApplicationVersion(QStringLiteral(COMIREAD_CLIENT_VERSION));
     QApplication::setQuitOnLastWindowClosed(false);
     app.setWindowIcon(QIcon(QStringLiteral(":/resources/app-icon.png")));
 

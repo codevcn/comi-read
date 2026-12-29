@@ -1,0 +1,273 @@
+# `PROJECT_CONTEXT.md` — Comi Read Single-File AI Context
+
+> **Purpose:** Single-file technical onboarding reference for **Comi Read** (`comi-read`). Read this file once to understand the full architecture, modules, contracts, runtime behavior, guardrails, quirks, build/test workflows, and backlog **without scanning the entire codebase**. Open linked source/spec files only for the subsystem you are asked to modify.
+> **Baseline snapshot:** Repository commit `c4a20e6` (`main`), package version `0.9.2-2` (`APP_CONFIG.version = '0.9.2.2'`). Whenever a change alters modules, routes, entities, env vars, contracts, or guardrails, keep this file synchronized alongside `docs/`.
+
+---
+
+## 1. Project Identity & Origin
+
+- **Product:** **Comi Read** (`comi-read`) — self-hosted digital manga, comic, light novel, EPUB, PDF, and image-gallery platform.
+- **License:** **GNU GPL-3.0** ([LICENSE](LICENSE), `GPL-3.0-only` in [server-nest/package.json](server-nest/package.json)). Vendored `miniz` under `client-desktop/third_party/miniz/` is **MIT**.
+- **Upstream Baseline:** Ported from **Kavita v0.9.2.2** (`commit 7acdd6beb24dac96c775f9f88b48868234e19efe`, ref `v0.9.2-5-g7acdd6beb`).
+  - `server-nest/` replaces the ASP.NET Core / C# Kavita backend with a standalone **Node.js `>=22` / NestJS 11 / TypeScript 5.8** server requiring **zero .NET runtime**.
+  - `contracts/upstream/parity-manifest.json` tracks `593` upstream items (`575` API operations + `18` non-API items; baseline audit counts `29 VERIFIED`, `521 IMPLEMENTED`, `43 BLOCKED` without live .NET oracle).
+- **Stack Summary:**
+  - **Backend (`server-nest/`):** NestJS 11 (`@nestjs/platform-express` / Express 5), TypeORM `0.3.25`, `better-sqlite3` `12` (WAL), custom `ws` SignalR JSON v1 gateway, `@nestjs/schedule` cron, `chokidar` folder watcher, `sharp`/`yauzl`/`node-unrar-js`/`tar`/`pdf-lib`/`fast-xml-parser`/`archiver`.
+  - **Web UI (`UI/Web/`):** Angular `22.1` **zoneless** SPA (`provideZonelessChangeDetection()`), standalone components, signals, Bootstrap `5.3.8`, `@ng-bootstrap/ng-bootstrap` `21`, `@jsverse/transloco` (`43` locales), `@microsoft/signalr` `10`, `ngx-extended-pdf-viewer`, `echarts`.
+  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.3.0`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.3.0.exe`).
+
+---
+
+## 2. Hard Guardrails & Non-Negotiable Conventions
+
+Also enforced by [AGENTS.md](AGENTS.md):
+
+1. **Immutable directories:** NEVER modify `upstream/Kavita/` (read-only .NET reference) or `contracts/upstream/` (pinned OpenAPI/parity baseline).
+2. **Zero secrets in files, logs, or commits:** NEVER read, commit, or echo `.env`, `.jwt-secret`, `.oidc-rsa-key.pem`, `INGEST_API_KEY`, SSH keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`), production SQLite DBs, or user credentials. `scripts/deploy-vps.ps1` intentionally has **no** hardcoded VPS host or SSH key path—supply `-VpsHost` / `-KeyPath` or `$env:COMI_VPS_HOST` / `$env:COMI_VPS_KEY_PATH`.
+3. **Keep `dev.cmd` non-watch:** `.\dev.cmd` launches [scripts/dev-runner.js](scripts/dev-runner.js), which runs `npm run dev` (`nest start`, **not** `--watch`) in `server-nest/` (`deleteOutDir: false` in `server-nest/nest-cli.json` preserves incremental build cache; Swagger disabled unless `ENABLE_SWAGGER=true`). Press `r` to restart, `q` or `Ctrl+C` to stop.
+4. **Rebranding & Attribution SSOT:** All user-facing product strings/icons use **Comi Read** and the **Mascot Manga** logo. Upstream **Kavita** attribution lives **exclusively** under **Settings -> Original Project -> About Kavita** (`/settings#admin-original-project`, visible to **all** authenticated users; legacy `#admin-kavitaplus` redirects there) plus legal `LICENSE` notices.
+5. **Honest unconfigured integrations:** Never spoof Kavita+ licenses (`GET /api/License/valid-license` returns `false`), unconfigured OIDC IdP, SMTP, `7z`, or `kepubify` (`EnableKepubify` stays `false`).
+6. **Doc & code sync rules:** Update matching files when changing behavior: `docs/features/*.md` (features), `CHANGELOG.md` (notable changes), `docs/decisions/NNNN-*.md` (major architecture decisions — never delete accepted ADRs), `docs/specs/{architecture,external-services}.md` (contracts/schema/env), `SECURITY.md` / `PRIVACY.md` (trust/data boundaries), and this file.
+
+---
+
+## 3. Repository Layout & Entry-Point Anchors
+
+```text
+comi-read/
+├── server-nest/          # NestJS 11 API + worker (`src/main.ts`, `src/worker.ts`, `src/app.module.ts`)
+│   ├── src/common/       # `constants.ts`, `enums.ts`, `exceptions.ts`, `pagination.ts`, `password-hasher.ts`, `path-safety.ts`
+│   ├── src/config/       # `app-config.ts` (`AppConfig`, `loadAppConfig`, `ensureRuntimeDirectories`)
+│   ├── src/infrastructure/
+│   │   ├── database/     # `database.module.ts`, `data-source.ts`, `seed.service.ts`, `entities/` (69 entities), `migrations/` (2)
+│   │   ├── media/        # `archive.service.ts`, `image.service.ts`
+│   │   ├── queue/        # `job-queue.service.ts` (SQLite durable queue)
+│   │   ├── realtime/     # `signalr.service.ts` (ASP.NET Core SignalR JSON v1 over WS + SSE)
+│   │   └── storage/      # `storage.service.ts`
+│   ├── src/modules/      # `admin/`, `auth/`, `catalog/`, `health/`, `ingest/`, `integrations/`, `library/`, `reader/`, `scanner/`, `scheduler/`
+│   ├── src/scripts/      # `migrate-from-kavita.ts` (read-only SQLite migrator with SHA-256 verification)
+│   └── test/             # `unit/core.spec.ts`, `contract/manifest-audit.spec.ts`, `e2e/{comi-read,ingest,rbac-registration-upload}.e2e.spec.ts`
+├── UI/Web/               # Angular 22 SPA (`src/main.ts`, `src/app/app-routing.module.ts`, `proxy.conf.json`)
+├── client-desktop/       # C++20 Qt 6 + vendored `miniz` (`CMakeLists.txt`, `CMakePresets.json`, `src/{core,cli,gui}/`, `tests/test_core.cpp`)
+├── brand-kit/            # Mascot Manga master PNG/SVG/fav/ICO artifacts (`brand-kit.json`, `logos/`, `favicons/`, `installer/`)
+├── contracts/upstream/   # Immutable `openapi.json` + `parity-manifest.json`
+├── deploy/vps/           # `setup-vps.sh`, `ecosystem.config.cjs` (PM2), `nginx-comi-read.conf.template`
+├── scripts/              # `dev-runner.js`, `deploy-vps.ps1`, `package-client-win.ps1`
+├── docs/                 # Living specs, ADRs (0001-0005), guides, `roadmap.md`, and `archive/`
+├── upstream/Kavita/      # Read-only upstream C# reference repository (separate git clone)
+├── compose.yaml          # Docker Compose (`comi-read` + optional `comi-read-worker` profile)
+├── dev.cmd               # Windows local launcher
+├── AGENTS.md / DESIGN.md / CHANGELOG.md / SECURITY.md / PRIVACY.md / README.md
+```
+
+---
+
+## 4. Architecture, Runtime Topology & Configuration
+
+```text
+Browser (Angular 22 SPA) ── HTTPS / WSS ──┐
+CLI / GUI (Qt 6 + miniz) ── HTTPS / PKCE ─┼──► Nginx Reverse Proxy (TLS; /hubs WS Upgrade; /api/ingest buffering off)
+OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
+                                                      ▼
+                                         server-nest (NestJS 11, HTTP :5000)
+                                         ├── REST API (/api/*) + Swagger (/swagger if enabled)
+                                         ├── SignalR JSON v1 (/hubs/messages)
+                                         ├── Ingest & OIDC/PKCE (/.well-known/*, /api/ingest/*)
+                                         ├── Static Angular SPA (UI/Web/dist/browser)
+                                         └── JobQueue + Cron + chokidar (or standalone dist/worker.js)
+                                                      │
+                                      ┌───────────────┴───────────────┐
+                                      ▼                               ▼
+                         SQLite (WAL, better-sqlite3)       Local Filesystem
+                         <configDir>/comi-read.db       <configDir>/ & <librariesRoot>/
+```
+
+### Runtime Layout (`<configDir>` = `COMI_CONFIG_DIR`, default `./config`)
+- `comi-read.db` (SQLite WAL), `.jwt-secret` (`0600`, auto-generated if `JWT_SECRET` unset), `.oidc-rsa-key.pem` (`0600`, auto-generated 2048-bit RSA key for RS256 `id_token`), optional `appsettings.json`.
+- Subdirectories created by `ensureRuntimeDirectories`: `covers/`, `bookmarks/`, `cache/`, `backups/`, `temp/`, `logs/`, `themes/`, `fonts/`, `staging/` (ingest chunks, `24h` TTL). Default library root: `<configDir>/libraries/` (non-admin personal libraries live strictly under `<librariesRoot>/users/<userId>/<slug>`).
+
+### Environment Variables ([server-nest/src/config/app-config.ts](server-nest/src/config/app-config.ts))
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `NODE_ENV` | `development` | `production` enables Express `trust proxy = 1` & strict CORS (`origin: false`) |
+| `PORT` / `IP_ADDRESSES` | `5000` / `0.0.0.0` | HTTP bind port & host (`''` normalized to `0.0.0.0` at listen) |
+| `BASE_URL` | `/` | Sub-path prefix |
+| `PUBLIC_URL` / `OIDC_ISSUER` | *(unset)* | Canonical public origin for OIDC discovery/issuer |
+| `COMI_CONFIG_DIR` / `COMI_DB_PATH` | `./config` / `<configDir>/comi-read.db` | Persistent state dir & SQLite path |
+| `COMI_WWWROOT_DIR` | `../UI/Web/dist/browser` | Static Angular build root served when present |
+| `COMI_LIBRARIES_ROOT` | `<configDir>/libraries` | Root for managed & personal libraries |
+| `COMI_INGEST_STAGING_DIR` | `<configDir>/staging` | Chunked upload staging directory |
+| `JWT_SECRET` | auto (`<configDir>/.jwt-secret`) | Must be `>=32` chars if env-provided |
+| `JWT_ACCESS_TTL` / `JWT_REFRESH_DAYS` | `7d` / `7` | Web JWT lifetime & refresh expiry window |
+| `INGEST_API_KEY` | *(unset)* | Optional static key valid **solely** on `/api/ingest/*` |
+| `INGEST_MIN_FREE_BYTES` | `3221225472` (`3 GiB`) | Free-disk floor before creating ingest sessions |
+| `INGEST_MAX_CHUNK_BYTES` | `26214400` (`25 MiB`) | Max chunk payload |
+| `INGEST_MAX_FILE_BYTES` | `536870912` (`512 MiB`) | Max single uploaded file |
+| `ENABLE_SWAGGER` / `ALLOW_IFRAMING` | `false` / `false` | Enables `/swagger`; `ALLOW_IFRAMING=false` enforces `frame-ancestors 'none'` |
+| `CACHE_SIZE_MB` / `LOG_LEVEL` | `75` / `Information` | Cache hint & server log level |
+| `OIDC_AUTHORITY` / `OIDC_CLIENT_ID` / `OIDC_SECRET` | `""` | Optional external upstream SSO IdP (`REDIS_URL` is reserved/optional) |
+
+---
+
+## 5. Backend Architecture (`server-nest/`)
+
+### Bootstrap, Middleware & Request Lifecycle ([main.ts](server-nest/src/main.ts), [app.module.ts](server-nest/src/app.module.ts), [worker.ts](server-nest/src/worker.ts))
+- **Global Guard (`APP_GUARD` -> `JwtOrAuthKeyGuard`):** Deny-by-default unless `@Public()`. Extracts API key (`?apiKey=`, header `x-api-key`, or route `:apiKey`) or Bearer token (`Authorization: Bearer ...` or `?access_token=`). Expands direct roles via `RoleHierarchyService` and requires `Login` effective role. If JWT carries `sid` (`OIDC` session), verifies `RefreshToken` row is active/unrevoked. Checks `@RequireRoles(...)` / `@DisallowRoles(...)` strictly against expanded effective roles (never a hardcoded `isAdmin` bypass).
+- **Global Interceptor (`JsonPrimitiveInterceptor`):** Serializes raw `boolean` handler returns (`true`/`false`) as JSON strings (`Content-Type: application/json; charset=utf-8`) for Angular/Kavita parity.
+- **Pipes, Filters & Security:** Global `ValidationPipe({ transform: true, whitelist: false, forbidUnknownValues: false })`, `GlobalExceptionFilter`, `compression`, `cookieParser`, `express.json({ limit: '10mb' })`, `helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false })`, `X-Robots-Tag: noindex,nofollow`. SPA `index.html` (`Cache-Control: no-cache`) excludes `/api`, `/hubs`, `/oidc`, `/kobo`, `/signin-oidc`, `/signout-callback-oidc`, `/swagger`, `/.well-known`.
+- **Optional Worker Process (`src/worker.ts`):** ApplicationContext without HTTP listener (`JobQueueService.setWorkersEnabled(true)`).
+
+### Controller & Module Map (`54` controllers across `10` modules + `realtime`)
+
+| Module / Area | Controllers & Route Prefixes |
+| :--- | :--- |
+| **`auth`** | `AccountController` (`api/Account`), `UsersController` (`api/Users`), `RoleController` (`api/Roles`), `PluginController` (`api/Plugin`) |
+| **`admin`** | `AdminController` (`api/Admin`), `ActivityController` (`api/Activity`), `PanelsController` (`api/Panels`), `SettingsController` (`api/Settings`), `ServerController` (`api/Server`), `StatsController` (`api/Stats`), `ThemeController` (`api/Theme`), `EmailController` (`api/Email`), `ManageController` (`api/Manage`) |
+| **`library`** | `LibraryController` (`api/Library`) |
+| **`catalog`** | `SeriesController` (`api/Series`), `VolumeController` (`api/Volume`), `ChapterController` (`api/Chapter`), `SearchController` (`api/Search`), `FilterController` (`api/Filter`), `StreamController` (`api/Stream`), `CollectionController` (`api/Collection`), `ReadingListController` (`api/ReadingList`), `WantToReadController` (`api/want-to-read`), `CblController` (`api/Cbl`), `MetadataController` (`api/Metadata`), `PersonController` (`api/Person`), `RatingController` (`api/Rating`), `ReviewController` (`api/Review`) |
+| **`reader`** | `ReaderController` (`api/Reader`), `ReadingProfileController` (`api/reading-profile`), `ImageController` (`api/Image`), `ColorScapeController` (`api/ColorScape`), `DownloadController` (`api/Download`) |
+| **`ingest`** | `IngestController` (`api/ingest`), `IngestAuthController` (`api/ingest/auth`), `WellKnownOidcController` (`.well-known`) |
+| **`integrations`** | `BookController` (`api/Book`), `AnnotationController` (`api/Annotation`), `FontController` (`api/Font`), `OpdsController` (`api/Opds/:apiKey`), `KoreaderController` (`api/Koreader/:apiKey`), `TachiyomiController` (`api/Tachiyomi`), `KoboController` (`Kobo/:apiKey/v1`), `KoboAnnotationController` (`api/v3/content`), `OidcController` (`Oidc`), `OAuthController` (`api/OAuth`), `DeviceController` (`api/Device`), `LicenseController` (`api/License`), `ScrobblingController` (`api/Scrobbling`), `KavitaPlusAuditController` (`api/kavita-plus-audit`), `UploadController` (`api/Upload`) |
+| **`health`** | `HealthController` (`api/Health`), `LocaleController` (`api/Locale`) |
+| **`realtime`** | `SignalRController` (`hubs/messages`) + `SignalRService` |
+| **Background Services** | `ScannerService`, `FolderWatchService`, `SchedulerService` (`@Cron` at 1AM auth-key check, 2AM library scan, 3AM cleanup; disabled in `NODE_ENV=test`), `JobQueueService`, `StorageService`, `ArchiveService`, `ImageService`, `SeedService` |
+
+### Database Schema (`69` TypeORM Entities, Explicit Migrations)
+- **Entities (`server-nest/src/infrastructure/database/entities/`):** `catalog.entities.ts` (10), `metadata.entities.ts` (14), `user.entities.ts` (28), `reading.entities.ts` (8), `system.entities.ts` (9) -> `ALL_ENTITIES` = **69 entities** in `database.module.ts`.
+- **SQLite Pragmas & Migration Config:** `synchronize: false`, `migrationsRun: true`, `migrationsTransactionMode: 'each'`, `foreign_keys = ON`, `busy_timeout = 5000`, `journal_mode = WAL`, `synchronous = NORMAL`.
+- **Migrations:**
+  1. `1700000000001-InitialSchema.ts` — baseline Kavita-compatible SQLite schema (preserving ASP.NET Identity PBKDF2 v2/v3 compatibility).
+  2. `1700000000002-RoleHierarchyAndLibraryOwner.ts` — creates `RoleInclusions` DAG table (`CHECK (parentRoleId <> childRoleId)`, `ON DELETE CASCADE`), adds `Library.ownerUserId` (with `transaction = false` to toggle `PRAGMA foreign_keys = OFF` during SQLite table rebuild), and creates separate unique indexes `IX_Library_System_Name` and `IX_Library_Owner_Name`. *(Note: keep `data-source.ts` synced if running CLI migrations directly; currently `DatabaseModule` registers both migrations while `data-source.ts` lists `InitialSchema1700000000001`.)*
+- **CRITICAL TypeORM + `better-sqlite3` `jsonTransformer` Quirk:** Entities storing JSON arrays (e.g. `AppUserReadingProfile.seriesIds`, `libraryIds`, `deviceIds`) with `jsonTransformer([])` can have a 1-element array `[1]` mutated into scalar `1` on the object returned by `repo.save()`, even though SQLite writes `"[1]"`. Always reload after `.save()` (see `saveAndReload()` in [reading-profile.controller.ts](server-nest/src/modules/reader/reading-profile.controller.ts)) and normalize arrays defensively in `toDto()`.
+
+### Domain Rules & Behavioral Invariants
+1. **Dynamic RBAC (`RoleHierarchyService`, `RoleController`):**
+   - `13` valid roles in `PolicyConstants`: `Admin`, `Pleb`, `Download`, `Change Password`, `Bookmark`, `Change Restriction`, `Login`, `Read Only`, `Promote`, `User`, `Library`, `Upload`, `Assign`.
+   - Direct roles in `AspNetUserRoles` expand via cycle-safe BFS over `RoleInclusions` (snapshot cached in memory, invalidated on `/api/Roles` writes). Initial `SeedRoleInclusionsV1` seeds once in `ManualMigrationHistory` so admin customizations survive restarts:
+     - `User` -> `Login`, `Download`, `Bookmark`, `Change Password`, `Change Restriction`, `Promote`, `Library`, `Upload`.
+     - `Admin` -> `User`, `Library`, `Upload`, `Assign`, `Login`, `Download`, `Bookmark`, `Change Password`, `Change Restriction`, `Promote` (explicitly excludes `Read Only` & `Pleb`).
+   - `GET /api/Roles`, `POST /api/Roles` (1–48 chars), `POST /api/Roles/inclusions` (400 on self-loop or cycle), `DELETE /api/Roles/inclusions`.
+   - **`Assign` anti-escalation:** Holders of `Assign` can inspect users (`GET /api/Users` returns sanitized `libraries: []` for non-admins) and manage roles **strictly within their own effective role set**.
+2. **Self-Registration & Removed Invite Flow:**
+   - First-user setup or public self-registration (`POST /api/Account/register`, rate-limited `20 / 15m` per IP) depends on `AllowPublicRegistration` (`GET /api/Settings/registration-status` -> `{ enabled }`). New self-registered users get `User`. Password lockouts after `5` failed attempts (`10m`).
+   - Legacy invite/confirm endpoints (`Account/invite`, `invite-url`, `resend-confirmation-email`, `confirm-email`) and UI views were **permanently removed** and return `404`.
+3. **System vs. Personal Libraries (`LibraryController`, `AccessControlService`):**
+   - `Admin` creates system libraries (`ownerUserId = NULL`). Non-admins with `Library` role create personal libraries (`ownerUserId = userId`), capped at **`MAX_PERSONAL_LIBRARIES_PER_USER = 5`**, stored strictly under `<librariesRoot>/users/<userId>/<slug>`, and ACL-isolated.
+   - Saving a library in the UI modal **automatically creates missing folders on disk** (within path containment rules).
+4. **Parser, Scanner & Folder Watcher (`KavitaParser`, `ScannerService`, `FolderWatchService`):**
+   - Supports 6 library types (`Manga`, `Comic`, `ComicVine`, `Image`, `Book`, `LightNovel`), multilingual volume markers (incl. Thai, Russian, Japanese, Korean), decimal/range/special numbers, and `ComicInfo.xml` precedence.
+   - Parser sentinel constants: `DefaultChapter = '-100000'`, `LooseLeafVolume = '-100000'`, `SpecialVolume = '100000'`.
+   - `ScannerService` chains scans sequentially (`scanChain`) via durable `JobQueueService` `scan` queue (crash recovery resets `running` -> `queued` on boot), skips unchanged files by `size + mtime`, guards against empty/missing roots deleting existing series, and broadcasts progress over `SignalRService`.
+   - `FolderWatchService` (`chokidar`, `30s` quiet debounce / `10m` max cap) is disabled when `NODE_ENV=test`.
+5. **Reader, Reading Profiles & Avatars:**
+   - `ReaderController` serves CBZ/ZIP (`yauzl`), CBR/RAR (`node-unrar-js` WASM; CB7 needs optional host `7z`), CBT (`tar`), raw images, PDF Range `206` (`pdf-lib`), and sanitized EPUB (`<script>`/`<iframe>`/inline event handlers stripped in `BookController`).
+   - `GET /api/Reader/chapter-info?includeDimensions=true` extracts `.cbz` & raw image `pageDimensions` (cached up to 50 entries in `chapterDimCache`) and returns `doublePairs` (`bookmark-info` also includes `doublePairs`).
+   - `ReadingProfileController` resolves precedence: `Implicit` (per-series auto-profile unless `skipImplicit`) -> `User` (series) -> `User` (library) -> `Default`. `widthOverride: null` (`Off`) and integer `disableWidthOverride` breakpoints (`0, 768, 1280, 1440`) are valid.
+   - User avatars (`UploadController` -> `ImageService` -> `ImageController`) are center-cropped to `400×400` PNG squares, return HTTP `404` when absent (expected frontend fallback icon trigger), and serve `Cache-Control: private, no-cache` + `ETag`.
+6. **Realtime (`SignalRService`) & Path Safety (`path-safety.ts`):**
+   - `/hubs/messages/negotiate?negotiateVersion=1` -> WebSocket or SSE using `\x1e` framing; filters outbound events by `hasAccessToLibrary` / `hasAccessToSeries`.
+   - `resolveContainedPath` enforces lexical + `realpathSync` symlink containment; `isSafeArchiveEntryName` blocks Zip Slip; `fast-xml-parser` disables entity expansion (`processEntities: false`).
+
+---
+
+## 6. Chunked Ingest & RFC 8252 + OIDC/PKCE Auth Contract
+
+- **OIDC Discovery & Desktop Auth ([ingest-auth.controller.ts](server-nest/src/modules/ingest/ingest-auth.controller.ts), [ingest-auth.service.ts](server-nest/src/modules/ingest/ingest-auth.service.ts)):**
+  - `GET /.well-known/openid-configuration`, `GET /.well-known/jwks.json`.
+  - `authorization_endpoint`: `${issuer}/auth/cli-authorize` (Angular approval page). Allowed `client_id`: `comiread-cli`, `comiread-gui`. Only loopback `http://127.0.0.1:<1024-65535>/callback` + `response_type=code` + `code_challenge_method=S256` + `openid` scope are accepted.
+  - `POST /api/ingest/auth/authorize` requires JWT + effective **`Upload`** role (`2m` auth code TTL).
+  - `POST /api/ingest/auth/token` (and `/exchange` alias) issues `1h` JWT access token + RS256 signed `id_token` + `90d` rotating `RefreshToken` (`sid` tracked in DB). Also `POST /revoke` (RFC 7009), `GET /userinfo`, `GET /whoami`, `POST /logout`.
+- **Ingest Endpoints & Limits ([ingest.controller.ts](server-nest/src/modules/ingest/ingest.controller.ts), [ingest.service.ts](server-nest/src/modules/ingest/ingest.service.ts), [ingest.guard.ts](server-nest/src/modules/ingest/ingest.guard.ts)):**
+  - All `/api/ingest/*` routes use `IngestAuthGuard` (accepts timing-safe SHA-256 `x-ingest-key` or non-JWT Bearer matching `INGEST_API_KEY`, OR principal with `Upload` role).
+  - Routes: `GET capabilities`, `GET libraries`, `POST sessions`, `GET sessions/:id`, `PUT sessions/:id/chunks/:index` (optional `x-chunk-sha256`), `POST sessions/:id/complete`, `DELETE sessions/:id`, `GET jobs/:jobId`.
+  - Validation & caps: extensions `.cbz`, `.zip`, `.epub`, `.pdf`; session TTL `24h`; max archive entries `10,000`; max uncompressed `2 GiB`; max single entry `128 MiB`; magic-byte + SHA-256 checks; atomic commit into target library + auto-queued scan.
+
+---
+
+## 7. Frontend (`UI/Web/`) & Branding System
+
+- **Angular 22 Patterns ([UI/Web/src/main.ts](UI/Web/src/main.ts), [UI/Web/src/app/app-routing.module.ts](UI/Web/src/app/app-routing.module.ts)):**
+  - Uses `provideZonelessChangeDetection()` — write reactive UI state with Angular `signal`/`computed`, `ChangeDetectionStrategy.OnPush`, and avoid relying on Zone.js monkey-patching.
+  - Localization (`43` languages in `UI/Web/src/assets/langs/`, including `en.json` and `vi.json`): run `npm run cache-locale` before `ng build` or `ng serve`.
+  - Interceptors (`UI/Web/src/app/_interceptors/`): `jwtInterceptor`, `clientInfoInterceptor`, `errorInterceptor` (handles 401 refresh; suppresses bogus error toast on initial unauthenticated redirect to `/login`; login splash uses `100dvh` overflow-clean layout).
+  - Avatar cache busting (`ImageService`): appends `&v=` tracked in `localStorage['comiread-user-cover-versions']`.
+  - Settings & attribution: `preference-nav.component.ts` & `settings.component.html` expose `/settings#admin-original-project` to **all** authenticated users; `#admin-kavitaplus` redirects automatically.
+- **Design & Branding ([DESIGN.md](DESIGN.md), [brand-kit/](brand-kit/)):**
+  - Dark-first theme (`UI/Web/src/theme/themes/dark.scss`): `--bs-body-bg: #1f2020`, live body `#212529`, navbar `#000000`, primary emerald `#4ac694` (`#3B9E76`/`#338A67`/`#25624A`), secondary `#6c757d` / alt `#424c72`, ColorScape cover-derived ambient RGB variables.
+  - Mascot Manga assets (`brand-kit/`, `24` artifacts): transparent master (`logo-transparent.png`), dark-surface variant (`logo-on-dark-transparent.png`), white-outlined sticker-rim (`logo-sticker-transparent.png`), circular white README badge (`logo-circle-white.png`), pure 9-path geometric vector `logo.svg`, adaptive `favicon.svg`, `favicon.ico`, `app-icon.ico` (`16..256`), cache-busted `?v=2` in `index.html`, `site.webmanifest` (`192`/`256`/`512`), navbar `28×28`, Swagger favicon.
+
+---
+
+## 8. Desktop Client (`client-desktop/`)
+
+- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.3.0`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
+- **Security & Storage ([browser_auth.cpp](client-desktop/src/core/browser_auth.cpp), [config_store.cpp](client-desktop/src/core/config_store.cpp)):**
+  - RFC 8252 + OIDC + PKCE (`S256`) loopback listener on `127.0.0.1:0`, non-loopback servers require HTTPS (`isSecureServerUrl`), cryptographic RS256 `id_token` + JWKS verification (`exp`/`iat`/`iss`/`aud`/`nonce`), OS credential storage in **Windows Credential Manager** (`ComiRead/Client/<profile>`, falling back to `QSettings` `ComiRead/ComiReadClient` on non-Windows).
+- **Input Modes & Folder Conventions ([input_adapter.cpp](client-desktop/src/core/input_adapter.cpp)):**
+  - File inputs: `.cbz`, `.zip`, `.epub`, `.pdf` (infers series name from archive filename if `--series` omitted).
+  - Directory inputs (`--mode auto | cbz | images | kannimy`): `kannimy` requires `series.json` (`schema_version` starting with `kannimy-series/`) and reads `output/<chapter>/<variant>/translated/` (injecting optional `000_cover.*` + `ComicInfo.xml`); `images` packs either direct image files in a folder or 1 subfolder per chapter (`naturalCompare` sorting).
+- **CLI & GUI Features:**
+  - `comiread-cli.exe`: commands `auth (login|status|logout)`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config (set|show|clear)`; flags `--profile`, `--server`, `--library`, `--input`, `--out`, `--mode`, `--series`, `--chapter`, `--variant`, `--session`, `--chunk-mb`, `--overwrite`, `--wait-scan`, `--no-browser`, `--dry-run`, `--json`. `--help` documents `COMI_INGEST_KEY`, input modes, URL rules, and exit codes `0..5`; AI-agent & user reference lives in `client-desktop/README.md` (staged into `{app}\README.md`).
+  - `comiread-gui.exe` (`main_window.cpp`): login gate -> workspace stack, live `/api/ingest/libraries` dropdown, drag-and-drop queue, folder auto-watch (`5s` `m_watchDebounce`), system tray controller with real `forceQuit()`, dark `.qss`, embedded `app-icon.ico` + `VERSIONINFO`.
+  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.3.0.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall.
+
+---
+
+## 9. Canonical Commands, Verification & Operations
+
+```powershell
+# Local Windows dev runner (repo root; non-watch nest start, press r/q)
+.\dev.cmd
+
+# Backend typecheck, build & tests (cwd: server-nest/)
+npm run typecheck
+npm run build
+npx jest --config jest.config.cjs --runInBand
+npm run test:unit        # test/unit/core.spec.ts
+npm run test:contract    # test/contract/manifest-audit.spec.ts
+npm run test:e2e         # test/e2e/{comi-read,ingest,rbac-registration-upload}.e2e.spec.ts
+npm run migration:show
+
+# Angular production bundle & hot-reload dev proxy (cwd: UI/Web/)
+npm run cache-locale
+npx ng build --configuration production
+npm run start-proxy      # proxies /api, /hubs, /oidc to http://localhost:5000
+
+# Windows desktop client build, ctest & packaging (PowerShell, repo root)
+.\scripts\package-client-win.ps1                    # outputs dist/comi-read-client/ (~83 MB)
+.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.3.0.exe
+.\scripts\package-client-win.ps1 -SkipBuild -BuildInstaller
+
+# VPS deploy & rollback (PowerShell, repo root; PM2 app 'comi-read' + Nginx + Certbot)
+.\scripts\deploy-vps.ps1 -VpsHost <host> -KeyPath <path-to-pem>
+.\scripts\deploy-vps.ps1 -VpsHost <host> -KeyPath <path-to-pem> -Rollback
+.\scripts\deploy-vps.ps1 -DryRun
+
+# Legacy Kavita DB migration (cwd: server-nest/, ALWAYS use a copy)
+npm run migrate:kavita -- --source ./kavita-copy.db --target ./config/comi-read.db --dry-run
+```
+
+- **Production / VPS Ops Notes (`deploy/vps/`):** PM2 (`ecosystem.config.cjs`) runs `/opt/node22/bin/node` (`max_memory_restart: '512M'`) with host-only `.env` (`0600`), health-checks `GET http://127.0.0.1:5000/api/Health` -> `Ok`, keeps `3` releases, and leaves any co-hosted services (e.g. separate PM2 apps on other ports) untouched. Nginx (`nginx-comi-read.conf.template`) disables buffering (`proxy_request_buffering off`, `client_max_body_size 32m`, `300s` timeouts) on `/api/ingest/` and upgrades WebSockets (`3600s`) on `/hubs/`. Always hard-refresh open browser tabs after deploying new hashed Angular bundles.
+- **Verification Limits:** Local dev hosts without `.NET SDK` or `Docker` cannot execute a live upstream `.NET` differential oracle or container build (`compose.yaml` / `server-nest/Dockerfile`) — report those gaps explicitly. Current verified automated suites (`c4a20e6`): Jest `5/5` suites (`30/30` tests pass) and C++ `ctest` (`1/1` pass).
+
+---
+
+## 10. Architectural Decisions & Active Backlog
+
+- **Accepted ADRs ([docs/decisions/](docs/decisions/README.md)):**
+  - **ADR-0001:** NestJS 11 + TypeORM + SQLite (WAL) port, zero .NET runtime, explicit migrations, `allowOutboundTelemetryDefault: false`.
+  - **ADR-0002:** Strict ASP.NET Core SignalR JSON Protocol v1 gateway (`/hubs/messages`) rather than rewriting frontend to Socket.IO.
+  - **ADR-0003:** In-process `ingest` module (VPS RAM efficiency) + decoupled C++20 Qt 6 + vendored `miniz` desktop core/CLI/GUI.
+  - **ADR-0004:** RFC 8252 browser login + OIDC (`id_token` RS256) + PKCE (`S256`) + Windows Credential Manager (`ComiRead/Client/<profile>`).
+  - **ADR-0005:** DB-backed `RoleInclusions` DAG, `Assign` anti-escalation, public registration, invite removal, isolated multi-tenant personal libraries (`max 5`).
+- **Active Backlog ([docs/roadmap.md](docs/roadmap.md)):**
+  - `CR-02` Live `.NET` differential parity check · `CR-03` Docker container build & runtime smoke test · `CR-04` Medium-scale load benchmark (20k pages) · `CR-05` Optional external SaaS/IdP verification · `CR-06` `brand-kit/brand-guide.pdf` visual doc alignment · `CR-07` Review Vietnamese `Giới thiệu Kavita` vs. literal `About Kavita` label · `CR-08` Optimize `comiread-cli.exe` & `comiread-gui.exe` · `CR-09` Establish standardized testing system across backend, UI, and C++ core · `CR-10` Optimize backend `ScannerService`.
+
+---
+
+## Further Reading (Read On-Demand Only)
+
+- Feature specs: [docs/features/auth-rbac-registration.md](docs/features/auth-rbac-registration.md) · [libraries-scanner-reader.md](docs/features/libraries-scanner-reader.md) · [ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) · [branding-and-attribution.md](docs/features/branding-and-attribution.md)
+- Detailed architecture, UI tokens, ops & history: [docs/README.md](docs/README.md) · [docs/specs/architecture.md](docs/specs/architecture.md) · [docs/specs/external-services.md](docs/specs/external-services.md) · [DESIGN.md](DESIGN.md) · [docs/guides/local-development.md](docs/guides/local-development.md) · [docs/guides/deployment-and-ops.md](docs/guides/deployment-and-ops.md) · [CHANGELOG.md](CHANGELOG.md)

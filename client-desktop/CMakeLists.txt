@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(comi_read_client VERSION 0.1.0 LANGUAGES C CXX)
+project(comi_read_client VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,13 +68,28 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(comi_ingest_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# Shared icon path for Windows .rc generation
+set(COMIREAD_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/resources/app-icon.ico")
+string(REPLACE "\\" "/" COMIREAD_APP_ICON_RC "${COMIREAD_APP_ICON}")
+
 # CLI executable (for scripts and 3rd-party tools)
 set(CLI_SOURCES src/cli/main.cpp)
 if(WIN32)
-    list(APPEND CLI_SOURCES src/cli/app.rc)
+    set(RC_FILE_DESCRIPTION "Comi Read CLI Uploader & CBZ Packer")
+    set(RC_INTERNAL_NAME "comiread-cli")
+    set(RC_ORIGINAL_FILENAME "comiread-cli.exe")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/app.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/cli_app.rc"
+        @ONLY
+    )
+    list(APPEND CLI_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/cli_app.rc")
 endif()
 add_executable(comiread-cli
     ${CLI_SOURCES}
+)
+target_compile_definitions(comiread-cli PRIVATE
+    COMIREAD_CLIENT_VERSION="${PROJECT_VERSION}"
 )
 target_link_libraries(comiread-cli PRIVATE
     comi_ingest_core
@@ -93,10 +108,21 @@ if(BUILD_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/main.cpp")
         src/gui/resources.qrc
     )
     if(WIN32)
-        list(APPEND GUI_SOURCES src/gui/app.rc)
+        set(RC_FILE_DESCRIPTION "Comi Read Desktop Client")
+        set(RC_INTERNAL_NAME "comiread-gui")
+        set(RC_ORIGINAL_FILENAME "comiread-gui.exe")
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/app.rc.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/gui_app.rc"
+            @ONLY
+        )
+        list(APPEND GUI_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/gui_app.rc")
     endif()
     add_executable(comiread-gui WIN32
         ${GUI_SOURCES}
+    )
+    target_compile_definitions(comiread-gui PRIVATE
+        COMIREAD_CLIENT_VERSION="${PROJECT_VERSION}"
     )
     target_link_libraries(comiread-gui PRIVATE
         comi_ingest_core

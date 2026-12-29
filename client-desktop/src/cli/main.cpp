@@ -34,6 +34,39 @@ void writeJson(const QJsonObject& obj) {
     writeOut(QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
 }
 
+QString buildHelpText(const QCommandLineParser& parser) {
+    return parser.helpText() + QStringLiteral(
+        "\nEnvironment Variables:\n"
+        "  COMI_INGEST_KEY        Optional static key for headless automation (sent as\n"
+        "                         X-Ingest-Key, matching server INGEST_API_KEY). Takes\n"
+        "                         precedence over saved OIDC credentials.\n"
+        "\nInput Formats & Modes (--mode):\n"
+        "  Archives (upload)      .cbz, .zip, .epub, .pdf\n"
+        "  auto (default)         Auto-detect archive, kannimy folder, or images folder\n"
+        "  cbz                    Single archive file (.cbz, .zip, .epub, .pdf)\n"
+        "  images                 Chapter folder of images, or series folder with 1\n"
+        "                         subfolder per chapter (natural sort + ComicInfo.xml)\n"
+        "  kannimy                Folder with series.json (schema_version starting with\n"
+        "                         kannimy-series/) and output/<chapter>/[variant/]translated/\n"
+        "\nSecurity & Runtime Notes:\n"
+        "  - HTTPS is required for non-localhost servers (http:// allowed only for\n"
+        "    localhost, 127.0.0.1, ::1).\n"
+        "  - auth login uses RFC 8252 + OIDC/PKCE (S256) and requires the Upload role.\n"
+        "    Secrets are stored in Windows Credential Manager (never plaintext INI).\n"
+        "  - pack works offline without --server or login.\n"
+        "  - upload --dry-run skips auth, but still requires --server or a saved profile.\n"
+        "  - With --json, structured output goes to stdout; progress goes to stderr.\n"
+        "  - Full agent & workflow guide: README.md in the install directory.\n"
+        "\nExit Codes:\n"
+        "  0  Success\n"
+        "  1  Runtime, network, packing, server 5xx, or scan failure\n"
+        "  2  Invalid arguments, URL policy violation, or unsupported/missing input\n"
+        "  3  Authentication or permission error (not logged in, 401, 403)\n"
+        "  4  Upload rejected or conflict (400, 409, 413, 422, 503, 507, maxFileBytes)\n"
+        "  5  Duplicate SHA-256 already on server (ok: true, duplicate: true in --json)\n"
+    );
+}
+
 int emitError(const QString& msg, int exitCode, bool jsonMode) {
     if (jsonMode) {
         QJsonObject obj;
@@ -52,7 +85,7 @@ int emitError(const QString& msg, int exitCode, bool jsonMode) {
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("comiread-cli"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(COMIREAD_CLIENT_VERSION));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Comi Read CLI uploader & CBZ packer (Qt 6 + miniz)"));
@@ -93,7 +126,7 @@ int main(int argc, char* argv[]) {
 
     if (!parser.parse(app.arguments())) {
         writeErr(parser.errorText());
-        writeErr(parser.helpText());
+        writeErr(buildHelpText(parser));
         return 2;
     }
     if (parser.isSet(versionOpt)) {
@@ -101,7 +134,7 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if (parser.isSet(helpOpt)) {
-        writeOut(parser.helpText());
+        writeOut(buildHelpText(parser));
         return 0;
     }
 
@@ -109,7 +142,7 @@ int main(int argc, char* argv[]) {
     const bool jsonMode = parser.isSet(jsonOpt);
 
     if (args.isEmpty()) {
-        writeOut(parser.helpText());
+        writeOut(buildHelpText(parser));
         return 2;
     }
 
@@ -135,7 +168,7 @@ int main(int argc, char* argv[]) {
         if (action == QLatin1String("login")) {
             QString urlErr;
             if (serverUrl.isEmpty()) {
-                return emitError(QStringLiteral("auth login requires --server URL (e.g. comiread-cli auth login --server https://comiread.codevcn.site)"), 2, jsonMode);
+                return emitError(QStringLiteral("auth login requires --server URL (e.g. comiread-cli auth login --server https://your-server.example)"), 2, jsonMode);
             }
             if (!isSecureServerUrl(serverUrl, &urlErr)) {
                 return emitError(urlErr, 2, jsonMode);
@@ -213,7 +246,7 @@ int main(int argc, char* argv[]) {
 
         if (action == QLatin1String("status")) {
             if (serverUrl.isEmpty() || auth.isEmpty()) {
-                return emitError(QStringLiteral("Not logged in. Run: comiread-cli auth login --server https://comiread.codevcn.site"), 3, jsonMode);
+                return emitError(QStringLiteral("Not logged in. Run: comiread-cli auth login --server https://your-server.example"), 3, jsonMode);
             }
             QString urlErr;
             if (!isSecureServerUrl(serverUrl, &urlErr)) {
@@ -357,7 +390,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (serverUrl.isEmpty()) {
-        return emitError(QStringLiteral("Missing --server URL. Run: comiread-cli auth login --server https://comiread.codevcn.site"), 2, jsonMode);
+        return emitError(QStringLiteral("Missing --server URL. Run: comiread-cli auth login --server https://your-server.example"), 2, jsonMode);
     }
     QString urlErr;
     if (!isSecureServerUrl(serverUrl, &urlErr)) {

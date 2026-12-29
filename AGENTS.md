@@ -53,3 +53,4 @@ Update only the authoritative documents affected by a change:
 - **Contract, schema, or env var changed:** update [docs/specs/architecture.md](docs/specs/architecture.md) and/or [docs/specs/external-services.md](docs/specs/external-services.md).
 - **Privacy/security boundary changed:** update [PRIVACY.md](PRIVACY.md) and/or [SECURITY.md](SECURITY.md).
 - **Historical plans/reports:** place in `docs/archive/` with an archive banner rather than mixing with living docs.
+- **Core architecture, modules, routes, env vars, or guardrails changed:** update [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) alongside affected `docs/` specs.
