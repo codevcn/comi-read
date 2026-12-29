@@ -1,8 +1,14 @@
-:host ::ng-deep .login-container .card {
+:host ::ng-deep .login .login-container .card.col {
   flex: 0 0 auto;
   width: min(600px, 92vw);
   max-width: 600px;
   padding: 1.5rem 1.75rem !important;
+}
+
+@media (max-width: 480px) {
+  :host ::ng-deep .login .login-container .card.col {
+    padding: 1.25rem !important;
+  }
 }
 
 .auth-title {
@@ -104,4 +110,8 @@
   line-height: 1.45;
   margin-top: 1rem;
   text-align: left;
+}
+
+.auth-consent .btn {
+  white-space: nowrap;
 }
