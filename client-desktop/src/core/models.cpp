@@ -88,12 +88,13 @@ QString sanitizeFileSegment(const QString& raw, const QString& fallback) {
 }
 
 QString formatChapterLabel(const QString& raw) {
-    static const QRegularExpression numRe(QStringLiteral("(\\d+(?:\\.\\d+)?)"));
+    static const QRegularExpression numRe(QStringLiteral("(\\d+(?:[._]\\d+)?)"));
     const QRegularExpressionMatch m = numRe.match(raw);
     if (!m.hasMatch()) {
         return raw.trimmed();
     }
-    const QString token = m.captured(1);
+    QString token = m.captured(1);
+    token.replace(QLatin1Char('_'), QLatin1Char('.'));
     if (token.contains(QLatin1Char('.'))) {
         const QStringList parts = token.split(QLatin1Char('.'));
         bool intOk = false;

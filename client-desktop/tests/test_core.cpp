@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -44,9 +45,300 @@ private slots:
 
     void formatAndSanitizeHelpers() {
         QCOMPARE(formatChapterLabel(QStringLiteral("chapter_05")), QStringLiteral("05"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_5")), QStringLiteral("05"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_12_5")), QStringLiteral("12.5"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_12.5")), QStringLiteral("12.5"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_01_25")), QStringLiteral("01.25"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("12_5")), QStringLiteral("12.5"));
         QCOMPARE(formatChapterLabel(QStringLiteral("Ch. 12.5")), QStringLiteral("12.5"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_05_extra")), QStringLiteral("05"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("chapter_05_translated")), QStringLiteral("05"));
+        QCOMPARE(formatChapterLabel(QStringLiteral("  special_extra  ")), QStringLiteral("special_extra"));
         QCOMPARE(sanitizeFileSegment(QStringLiteral("A/B:C*?<>|")), QStringLiteral("A_B_C_"));
         QCOMPARE(sanitizeFileSegment(QStringLiteral(".."), QStringLiteral("Fallback")), QStringLiteral("Fallback"));
+    }
+
+    void kannimyDecimalChaptersDoNotCollide() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString seriesDir = tmp.filePath(QStringLiteral("decimal-manga"));
+        const QJsonObject meta{
+            {QStringLiteral("schema_version"), QStringLiteral("kannimy-series/1.0")},
+            {QStringLiteral("title"), QStringLiteral("Decimal Manga")},
+        };
+        writeBytes(seriesDir + QStringLiteral("/series.json"), QJsonDocument(meta).toJson());
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12/modal_v1/translated/001.png"), QByteArray("CH12"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12_5/modal_v1/translated/001.png"), QByteArray("CH12_5"));
+
+        QString err;
+        const QList<PreparedChapter> chs = inspectInputPath(seriesDir, {}, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(chs.size(), 2);
+
+        QStringList labels;
+        QStringList files;
+        for (const PreparedChapter& ch : chs) {
+            labels.append(ch.chapterLabel);
+            files.append(ch.outputFileName);
+        }
+        QVERIFY(labels.contains(QStringLiteral("12")));
+        QVERIFY(labels.contains(QStringLiteral("12.5")));
+        QVERIFY(files.contains(QStringLiteral("Decimal Manga Ch.12.cbz")));
+        QVERIFY(files.contains(QStringLiteral("Decimal Manga Ch.12.5.cbz")));
+    }
+
+    void kannimyChapterJsonPriorityAndOverride() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString seriesDir = tmp.filePath(QStringLiteral("meta-manga"));
+        const QJsonObject meta{
+            {QStringLiteral("schema_version"), QStringLiteral("kannimy-series/1.0")},
+            {QStringLiteral("title"), QStringLiteral("Meta Manga")},
+        };
+        writeBytes(seriesDir + QStringLiteral("/series.json"), QJsonDocument(meta).toJson());
+
+        // String chapter_number in chapter.json overrides directory name
+        writeBytes(seriesDir + QStringLiteral("/chapters/extra_01/chapter.json"),
+                   QJsonDocument(QJsonObject{{QStringLiteral("chapter_number"), QStringLiteral("12.5")}}).toJson());
+        writeBytes(seriesDir + QStringLiteral("/output/extra_01/v1/translated/001.png"), QByteArray("EXTRA"));
+
+        // Numeric chapter_number in chapter.json
+        writeBytes(seriesDir + QStringLiteral("/chapters/bonus_02/chapter.json"),
+                   QJsonDocument(QJsonObject{{QStringLiteral("chapter_number"), 5}}).toJson());
+        writeBytes(seriesDir + QStringLiteral("/output/bonus_02/v1/translated/001.png"), QByteArray("BONUS"));
+
+        // Corrupt chapter.json falls back cleanly to directory name
+        writeBytes(seriesDir + QStringLiteral("/chapters/chapter_08/chapter.json"), QByteArray("{broken json"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_08/v1/translated/001.png"), QByteArray("CH8"));
+
+        // Missing chapter_number falls back to directory name
+        writeBytes(seriesDir + QStringLiteral("/chapters/chapter_09_5/chapter.json"),
+                   QJsonDocument(QJsonObject{{QStringLiteral("title"), QStringLiteral("Nine point five")}}).toJson());
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_09_5/v1/translated/001.png"), QByteArray("CH9_5"));
+
+        QString err;
+        InspectOptions opts;
+        opts.mode = InputMode::Kannimy;
+        const QList<PreparedChapter> chs = inspectInputPath(seriesDir, opts, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(chs.size(), 4);
+
+        QMap<QString, QString> byLabel;
+        for (const PreparedChapter& ch : chs) {
+            byLabel.insert(ch.chapterLabel, ch.outputFileName);
+        }
+        QVERIFY(byLabel.contains(QStringLiteral("12.5")));
+        QVERIFY(byLabel.contains(QStringLiteral("05")));
+        QVERIFY(byLabel.contains(QStringLiteral("08")));
+        QVERIFY(byLabel.contains(QStringLiteral("09.5")));
+
+        // --chapter override takes highest precedence over chapter.json
+        opts.chapterDirFilter = QStringLiteral("extra_01");
+        opts.chapterOverride = QStringLiteral("99");
+        const QList<PreparedChapter> overridden = inspectInputPath(seriesDir, opts, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(overridden.size(), 1);
+        QCOMPARE(overridden[0].chapterLabel, QStringLiteral("99"));
+        QCOMPARE(overridden[0].outputFileName, QStringLiteral("Meta Manga Ch.99.cbz"));
+    }
+
+    void kannimyChapterDirFilterAndFailClosedCases() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString seriesDir = tmp.filePath(QStringLiteral("filter-manga"));
+        const QJsonObject meta{
+            {QStringLiteral("schema_version"), QStringLiteral("kannimy-series/1.0")},
+            {QStringLiteral("title"), QStringLiteral("Filter Manga")},
+        };
+        writeBytes(seriesDir + QStringLiteral("/series.json"), QJsonDocument(meta).toJson());
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12/modal_v1/translated/001.png"), QByteArray("CH12"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12_5/modal_v1/translated/001.png"), QByteArray("CH12_5_V1"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12_5/modal_v2/translated/001.png"), QByteArray("CH12_5_V2"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_12_5/modal_v2/translated/002.png"), QByteArray("CH12_5_V2_P2"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_empty/modal_v1/clean/001.png"), QByteArray("CLEAN_ONLY"));
+
+        // Valid filter + variant + packing
+        InspectOptions opts;
+        opts.mode = InputMode::Kannimy;
+        opts.chapterDirFilter = QStringLiteral("chapter_12_5");
+        opts.variantOverride = QStringLiteral("modal_v2");
+        QString err;
+        const QList<PreparedChapter> chs = inspectInputPath(seriesDir, opts, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(chs.size(), 1);
+        QCOMPARE(chs[0].chapterLabel, QStringLiteral("12.5"));
+        QCOMPARE(chs[0].outputFileName, QStringLiteral("Filter Manga Ch.12.5.cbz"));
+        QCOMPARE(chs[0].pages.size(), 2);
+
+        const QString outCbz = tmp.filePath(QStringLiteral("packed/Filter Manga Ch.12.5.cbz"));
+        QVERIFY2(packPreparedChapterToCbz(chs[0], outCbz, &err), qPrintable(err));
+        const QStringList entries = listZipEntries(outCbz, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(entries, (QStringList{
+            QStringLiteral("ComicInfo.xml"),
+            QStringLiteral("001.png"),
+            QStringLiteral("002.png"),
+        }));
+
+        // Non-existent chapter dir fails closed
+        opts.chapterDirFilter = QStringLiteral("chapter_999");
+        QVERIFY(inspectInputPath(seriesDir, opts, &err).isEmpty());
+        QVERIFY(!err.isEmpty());
+
+        // Missing translated/ fails closed
+        opts.chapterDirFilter = QStringLiteral("chapter_empty");
+        opts.variantOverride.clear();
+        err.clear();
+        QVERIFY(inspectInputPath(seriesDir, opts, &err).isEmpty());
+        QVERIFY(!err.isEmpty());
+
+        // Wrong variant fails closed
+        opts.chapterDirFilter = QStringLiteral("chapter_12_5");
+        opts.variantOverride = QStringLiteral("nonexistent_variant");
+        err.clear();
+        QVERIFY(inspectInputPath(seriesDir, opts, &err).isEmpty());
+        QVERIFY(!err.isEmpty());
+
+        // Traversal & invalid segments fail closed
+        const QStringList badFilters = {
+            QStringLiteral(".."),
+            QStringLiteral("."),
+            QStringLiteral("../chapter_12"),
+            QStringLiteral("chapter_12/modal_v1"),
+            QStringLiteral("chapter_12\\modal_v1"),
+            QStringLiteral("C:/Windows"),
+            QStringLiteral("chapter_12") + QChar('\0') + QStringLiteral("x"),
+        };
+        opts.variantOverride.clear();
+        for (const QString& bad : badFilters) {
+            opts.chapterDirFilter = bad;
+            err.clear();
+            QVERIFY2(inspectInputPath(seriesDir, opts, &err).isEmpty(), qPrintable(bad));
+            QVERIFY2(!err.isEmpty(), qPrintable(bad));
+        }
+
+        // Filter combined with non-kannimy modes fails closed
+        const QString plainDir = tmp.filePath(QStringLiteral("plain-images"));
+        writeBytes(plainDir + QStringLiteral("/001.png"), QByteArray("IMG"));
+        InspectOptions imgOpts;
+        imgOpts.mode = InputMode::Images;
+        imgOpts.chapterDirFilter = QStringLiteral("chapter_12_5");
+        err.clear();
+        QVERIFY(inspectInputPath(plainDir, imgOpts, &err).isEmpty());
+        QVERIFY(err.contains(QStringLiteral("kannimy"), Qt::CaseInsensitive));
+
+        // Filter on archive file fails closed
+        const QString cbzFile = tmp.filePath(QStringLiteral("sample.cbz"));
+        writeBytes(cbzFile, QByteArray("PK"));
+        InspectOptions fileOpts;
+        fileOpts.mode = InputMode::Auto;
+        fileOpts.chapterDirFilter = QStringLiteral("chapter_12_5");
+        err.clear();
+        QVERIFY(inspectInputPath(cbzFile, fileOpts, &err).isEmpty());
+        QVERIFY(err.contains(QStringLiteral("kannimy"), Qt::CaseInsensitive));
+    }
+
+    void kannimyCoverPathContainment() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString outsideSecret = tmp.filePath(QStringLiteral("secret.jpg"));
+        writeBytes(outsideSecret, QByteArray("SECRET"));
+
+        const QString seriesDir = tmp.filePath(QStringLiteral("cover-manga"));
+        writeBytes(seriesDir + QStringLiteral("/output/chapter_01/translated/001.png"), QByteArray("PAGE1"));
+
+        auto inspectWithCover = [&](const QString& coverName, QString* errOut) -> QList<PreparedChapter> {
+            const QJsonObject meta{
+                {QStringLiteral("schema_version"), QStringLiteral("kannimy-series/1.0")},
+                {QStringLiteral("title"), QStringLiteral("Cover Manga")},
+                {QStringLiteral("cover_filename"), coverName},
+            };
+            writeBytes(seriesDir + QStringLiteral("/series.json"), QJsonDocument(meta).toJson());
+            errOut->clear();
+            InspectOptions opts;
+            opts.mode = InputMode::Kannimy;
+            return inspectInputPath(seriesDir, opts, errOut);
+        };
+
+        QString err;
+        // Traversal / absolute / backslash / null byte fail closed
+        const QStringList badCovers = {
+            QStringLiteral("../secret.jpg"),
+            QStringLiteral("..\\secret.jpg"),
+            QStringLiteral("sub/../secret.jpg"),
+            outsideSecret,
+            QStringLiteral("/etc/passwd"),
+            QStringLiteral("\\\\server\\share\\cover.jpg"),
+            QStringLiteral("cover.jpg") + QChar('\0') + QStringLiteral(".png"),
+        };
+        for (const QString& bad : badCovers) {
+            QVERIFY2(inspectWithCover(bad, &err).isEmpty(), qPrintable(bad));
+            QVERIFY2(!err.isEmpty(), qPrintable(bad));
+        }
+
+        // Valid relative filename that does not exist skips cover gracefully
+        const QList<PreparedChapter> missingCoverOk = inspectWithCover(QStringLiteral("missing-cover.jpg"), &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(missingCoverOk.size(), 1);
+        QVERIFY(missingCoverOk[0].coverSourcePath.isEmpty());
+        QCOMPARE(missingCoverOk[0].pages.size(), 1);
+
+        // Real OS symlink pointing outside seriesDir fails closed when OS allows symlink creation
+        const QString symCover = seriesDir + QStringLiteral("/sym_cover.jpg");
+        QFile::remove(symCover);
+#ifdef _WIN32
+        const DWORD symFlags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+        const bool symCreated = CreateSymbolicLinkW(
+            reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(symCover).utf16()),
+            reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(outsideSecret).utf16()),
+            symFlags) != 0;
+        if (symCreated) {
+            QVERIFY(inspectWithCover(QStringLiteral("sym_cover.jpg"), &err).isEmpty());
+            QVERIFY(!err.isEmpty());
+            DeleteFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(symCover).utf16()));
+        } else {
+            qInfo("Skipping file symlink containment assertion (CreateSymbolicLinkW denied, err=%lu)", GetLastError());
+        }
+#else
+        if (QFile::link(outsideSecret, symCover)) {
+            QVERIFY(inspectWithCover(QStringLiteral("sym_cover.jpg"), &err).isEmpty());
+            QVERIFY(!err.isEmpty());
+            QFile::remove(symCover);
+        } else {
+            qInfo("Skipping file symlink containment assertion (OS denied symlink creation)");
+        }
+#endif
+
+#ifdef _WIN32
+        // NTFS junction escape test on output/<chapterDirFilter>
+        const QString outsideChDir = tmp.filePath(QStringLiteral("outside-chapter"));
+        writeBytes(outsideChDir + QStringLiteral("/translated/001.png"), QByteArray("OUTSIDE"));
+        const QString junctionPath = QDir::toNativeSeparators(seriesDir + QStringLiteral("/output/junc_ch"));
+        QProcess mklink;
+        mklink.start(QStringLiteral("cmd.exe"), {
+            QStringLiteral("/c"),
+            QStringLiteral("mklink"),
+            QStringLiteral("/J"),
+            junctionPath,
+            QDir::toNativeSeparators(outsideChDir),
+        });
+        if (mklink.waitForFinished(5000) && mklink.exitCode() == 0) {
+            const QJsonObject meta{
+                {QStringLiteral("schema_version"), QStringLiteral("kannimy-series/1.0")},
+                {QStringLiteral("title"), QStringLiteral("Cover Manga")},
+            };
+            writeBytes(seriesDir + QStringLiteral("/series.json"), QJsonDocument(meta).toJson());
+            InspectOptions jOpts;
+            jOpts.mode = InputMode::Kannimy;
+            jOpts.chapterDirFilter = QStringLiteral("junc_ch");
+            err.clear();
+            QVERIFY(inspectInputPath(seriesDir, jOpts, &err).isEmpty());
+            QVERIFY(!err.isEmpty());
+            QDir().rmdir(junctionPath);
+        } else {
+            qInfo("Skipping NTFS junction containment assertion (mklink /J unavailable)");
+        }
+#endif
     }
 
     void comicInfoBuilderEscapesAndSetsRtl() {

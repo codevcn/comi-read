@@ -1,6 +1,6 @@
 # Comi Read Desktop Client (`comiread-cli` & `comiread-gui`)
 
-> **Version:** `0.4.0` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
+> **Version:** `0.4.1` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
 > **Audience:** Human users **and** AI coding agents. Read this file once to operate `comiread-cli.exe` reliably without guessing flags, exit codes, or JSON contracts.
 
 ---
@@ -15,7 +15,7 @@ Keep all files in this directory together — **do not** move `comiread-cli.exe`
 - `LICENSE-comi-read.txt`, `LICENSE-miniz.txt` — Legal notices (GPL-3.0 / vendored `miniz` MIT).
 
 **PATH & terminal restart:**
-- If installed via `ComiRead-Setup-0.4.0.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
+- If installed via `ComiRead-Setup-0.4.1.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
 - Processes started *before* installation keep their previous `PATH` snapshot and must be restarted to resolve `comiread-cli` without a full path.
 - Default per-user install location: `%LOCALAPPDATA%\Programs\Comi Read`.
 
@@ -105,7 +105,7 @@ Syntax: `comiread-cli <command> [action] [options]`
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `-h`, `--help` | — | Show full CLI help (options, env var, formats, exit codes) |
-| `-v`, `--version` | — | Print `comiread-cli 0.4.0` |
+| `-v`, `--version` | — | Print `comiread-cli 0.4.1` |
 | `--profile <name>` | `default` | Profile name for config & Credential Manager key |
 | `--server <url>` | profile | Comi Read server URL (`https://` required outside loopback) |
 | `--library <id>` | profile | Target Library ID (from `comiread-cli libraries`) |
@@ -113,7 +113,8 @@ Syntax: `comiread-cli <command> [action] [options]`
 | `--out <dir>` | — | Output directory (required for `pack`) |
 | `--mode <mode>` | `auto` | Input parser mode: `auto` \| `cbz` \| `images` \| `kannimy` |
 | `--series <name>` | auto | Override inferred series name |
-| `--chapter <num>` | auto | Override chapter number/label |
+| `--chapter <num>` | auto | Override chapter number label (does not filter folders) |
+| `--chapter-dir <name>` | all | Filter a single chapter directory under `output/` (`kannimy` mode only; fail-closed on invalid/missing paths or non-`kannimy` modes) |
 | `--variant <name>` | auto | Variant subfolder name for `kannimy` mode |
 | `--session <uuid>` | — | Upload session ID (`uploadId`) for `resume` |
 | `--chunk-mb <1..25>` | `16` | Chunk size in MiB (clamped to server `maxChunkBytes`) |
@@ -153,8 +154,9 @@ Supported image extensions (packed into `.cbz`): **`.png`, `.jpg`, `.jpeg`, `.we
   - *Chapter folder* (images directly inside): packs 1 `.cbz`; series defaults to parent folder name, chapter defaults to folder name.
   - *Series folder* (subfolders containing images): packs 1 `.cbz` per subfolder (natural-sorted); series defaults to root folder name.
   - Auto-generates `ComicInfo.xml` inside each packed `.cbz`.
-- **`kannimy`:** Requires `series.json` with `schema_version` starting with `kannimy-series/`. Optional fields consumed for `ComicInfo.xml`: `title`, `cover_filename` (inserted as `000_cover.*` with `FrontCover`), `original_title`, `slug`, `description`, `authors`, `artists`, `tags`, `target_language`, `reading_direction` (`rtl` → `YesAndRightToLeft`), `status`, `series_url`.
-  - Expected layout: `output/<chapter>/translated/` **or** `output/<chapter>/<variant>/translated/` (picks newest variant unless `--variant <name>` is given).
+- **`kannimy`:** Requires `series.json` with `schema_version` starting with `kannimy-series/`. Optional fields consumed for `ComicInfo.xml`: `title`, `cover_filename` (relative path strictly contained inside the series folder; traversal/absolute/escaping symlinks fail with exit `2`; missing valid filenames are skipped; inserted as `000_cover.*` with `FrontCover`), `original_title`, `slug`, `description`, `authors`, `artists`, `tags`, `target_language`, `reading_direction` (`rtl` → `YesAndRightToLeft`), `status`, `series_url`.
+  - Expected layout: `output/<chapter>/translated/` **or** `output/<chapter>/<variant>/translated/` (picks newest variant unless `--variant <name>` is given; pass `--chapter-dir <name>` to process only one chapter directory).
+  - Chapter number resolution order: `--chapter` override → `chapter_number` inside `chapters/<chapter>/chapter.json` (when valid and contained within `chapters/`) → normalized folder name (supports underscore decimals like `chapter_12_5` → `12.5` without colliding with `chapter_12`).
 
 > **Tip for huge image/kannimy folders:** `upload` packs folders into a temporary `.cbz` and deletes it when exiting. If you want guaranteed `resume` across retries on unstable links, run `pack --input "<folder>" --out "<dir>"` first, then `upload` the generated `.cbz` files.
 
@@ -234,7 +236,7 @@ Supported image extensions (packed into `.cbz`): **`.png`, `.jpg`, `.jpeg`, `.we
 
 ## 8. GUI Quick Notes & Uninstall
 
-- Launch `comiread-gui` (or via Start Menu → **Comi Read**). The current version (`v0.4.0`) is displayed in the bottom-right status bar alongside **Kiểm tra cập nhật** (silent background check every `24h`, manual button always bypasses cache). When a new release is detected, an update banner and **Cập nhật ngay** button appear right on the login screen (no sign-in required) and inside the workspace. Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
+- Launch `comiread-gui` (or via Start Menu → **Comi Read**). The current version (`v0.4.1`) is displayed in the bottom-right status bar alongside **Kiểm tra cập nhật** (silent background check every `24h`, manual button always bypasses cache). When a new release is detected, an update banner and **Cập nhật ngay** button appear right on the login screen (no sign-in required) and inside the workspace. Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
 - Uninstalling via Windows *Installed apps* removes the install directory, shortcuts, and the exact `PATH` entry while **preserving** saved credentials in Windows Credential Manager and INI config so upgrades never force re-login.
 - Upgrading runs seamlessly in-place; if `comiread-gui.exe` is running in the tray, Setup prompts to close it cleanly.
 

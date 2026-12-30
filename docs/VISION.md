@@ -12,7 +12,7 @@
 1. **Multi-User Community Reading Platform (Small, Self-Registering):**
    - Anyone registering on the instance lands on a welcoming experience with immediate access to **Community / Shared Libraries** while retaining private, isolated **Personal Libraries** for their own reading and translations.
 2. **Publishing Destination for Translation Workflows & AI Agent Tools:**
-   - **`comiread-cli` + standardized `/api/ingest/*` API** form the flagship automation interface (`--json`, `--dry-run`, exit codes `0..5` / `10`, `README.md`, OIDC/PKCE, self-updater, Windows `PATH` installer `ComiRead-Setup-0.4.0.exe`).
+   - **`comiread-cli` + standardized `/api/ingest/*` API** form the flagship automation interface (`--json`, `--dry-run`, exit codes `0..5` / `10`, `README.md`, OIDC/PKCE, self-updater, Windows `PATH` installer `ComiRead-Setup-0.4.1.exe`).
    - **`comiread-gui`** serves regular desktop users who prefer drag-and-drop and folder auto-watch.
 
 ## 3. Core Product Decisions
@@ -30,7 +30,7 @@
 
 ```text
 Visitor hits / (Public Landing Page, noindex)
-  ├── Downloads ComiRead-Setup-0.4.0.exe (optional)
+  ├── Downloads ComiRead-Setup-0.4.1.exe (optional)
   └── Registers / Signs In
         ├── Reads immediately from Community Libraries (OPDS / KOReader / Kobo / Web)
         ├── Uploads personal translations via comiread-cli (AI agent / kannimy) or comiread-gui

@@ -11,6 +11,7 @@ struct InspectOptions {
     QString seriesOverride;
     QString chapterOverride;
     QString variantOverride;
+    QString chapterDirFilter;
 };
 
 QList<PreparedChapter> inspectInputPath(

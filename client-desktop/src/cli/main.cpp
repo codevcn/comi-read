@@ -55,7 +55,11 @@ QString buildHelpText(const QCommandLineParser& parser) {
         "  images                 Chapter folder of images, or series folder with 1\n"
         "                         subfolder per chapter (natural sort + ComicInfo.xml)\n"
         "  kannimy                Folder with series.json (schema_version starting with\n"
-        "                         kannimy-series/) and output/<chapter>/[variant/]translated/\n"
+        "                         kannimy-series/) and output/<chapter>/[variant/]translated/.\n"
+        "                         Uses chapters/<chapter>/chapter.json chapter_number when present.\n"
+        "\nChapter Flags:\n"
+        "  --chapter <num>        Override the chapter number label (does not filter folders)\n"
+        "  --chapter-dir <name>   Filter a single folder under output/ (kannimy mode only)\n"
         "\nSecurity & Runtime Notes:\n"
         "  - HTTPS is required for non-localhost servers (http:// allowed only for\n"
         "    localhost, 127.0.0.1, ::1).\n"
@@ -134,7 +138,8 @@ int main(int argc, char* argv[]) {
     QCommandLineOption outOpt(QStringLiteral("out"), QStringLiteral("Output directory (for pack)"), QStringLiteral("dir"));
     QCommandLineOption modeOpt(QStringLiteral("mode"), QStringLiteral("Input mode: auto | cbz | images | kannimy"), QStringLiteral("mode"), QStringLiteral("auto"));
     QCommandLineOption seriesOpt(QStringLiteral("series"), QStringLiteral("Override series name"), QStringLiteral("name"));
-    QCommandLineOption chapterOpt(QStringLiteral("chapter"), QStringLiteral("Override chapter number"), QStringLiteral("num"));
+    QCommandLineOption chapterOpt(QStringLiteral("chapter"), QStringLiteral("Override chapter number label (does not filter folders)"), QStringLiteral("num"));
+    QCommandLineOption chapterDirOpt(QStringLiteral("chapter-dir"), QStringLiteral("Filter a single chapter directory under output/ (kannimy mode)"), QStringLiteral("name"));
     QCommandLineOption variantOpt(QStringLiteral("variant"), QStringLiteral("Variant folder name (kannimy mode)"), QStringLiteral("name"));
     QCommandLineOption sessionOpt(QStringLiteral("session"), QStringLiteral("Upload session ID (for resume)"), QStringLiteral("uuid"));
     QCommandLineOption chunkMbOpt(QStringLiteral("chunk-mb"), QStringLiteral("Chunk size in MiB (1..25)"), QStringLiteral("mb"));
@@ -156,7 +161,7 @@ int main(int argc, char* argv[]) {
 
     parser.addOptions({
         profileOpt, serverOpt, libraryOpt, inputOpt, outOpt, modeOpt,
-        seriesOpt, chapterOpt, variantOpt, sessionOpt, chunkMbOpt,
+        seriesOpt, chapterOpt, chapterDirOpt, variantOpt, sessionOpt, chunkMbOpt,
         overwriteOpt, waitScanOpt, noBrowserOpt, dryRunOpt, jsonOpt,
         checkOpt, yesOpt, downloadOnlyOpt, toVersionOpt, includePreOpt,
         noCacheOpt, interactiveOpt, closeGuiOpt, keepInstallerOpt, exitCodeOpt
@@ -578,6 +583,13 @@ int main(int argc, char* argv[]) {
         iOpts.seriesOverride = parser.value(seriesOpt);
         iOpts.chapterOverride = parser.value(chapterOpt);
         iOpts.variantOverride = parser.value(variantOpt);
+        if (parser.isSet(chapterDirOpt)) {
+            const QString rawChapterDir = parser.value(chapterDirOpt);
+            if (rawChapterDir.trimmed().isEmpty()) {
+                return emitError(QStringLiteral("--chapter-dir requires a non-empty chapter directory name"), 2, jsonMode);
+            }
+            iOpts.chapterDirFilter = rawChapterDir;
+        }
 
         QString err;
         const QList<PreparedChapter> chapters = inspectInputPath(inputPath, iOpts, &err);
@@ -716,6 +728,13 @@ int main(int argc, char* argv[]) {
         iOpts.seriesOverride = parser.value(seriesOpt);
         iOpts.chapterOverride = parser.value(chapterOpt);
         iOpts.variantOverride = parser.value(variantOpt);
+        if (parser.isSet(chapterDirOpt)) {
+            const QString rawChapterDir = parser.value(chapterDirOpt);
+            if (rawChapterDir.trimmed().isEmpty()) {
+                return emitError(QStringLiteral("--chapter-dir requires a non-empty chapter directory name"), 2, jsonMode);
+            }
+            iOpts.chapterDirFilter = rawChapterDir;
+        }
 
         QString err;
         const QList<PreparedChapter> chapters = inspectInputPath(inputPath, iOpts, &err);
