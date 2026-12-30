@@ -5155,7 +5155,13 @@
             "vol-3-title": "Thư Viện Nửa Đêm",
             "vol-3-meta": "Quyển 03 · Đã đánh dấu",
             "vol-3-page": "Trang 184 / 216",
-            "reader-chip-label": "Đang đọc dở"
+            "reader-chip-label": "Đang đọc dở",
+            "sample-heading": "Không gian đọc của bạn",
+            "note-1": "Mọi bộ truyện đều được sắp gọn theo Thư viện chung và kệ cá nhân.",
+            "note-2": "Lưu tiến độ từng trang trên web, OPDS, KOReader và Kobo.",
+            "note-3": "Tương thích CBZ, ZIP, CBR, RAR, CBT, EPUB và PDF.",
+            "note-4": "Dịch giả có thể đẩy truyện nhanh bằng ứng dụng Windows và CLI.",
+            "scroll-hint": "Cuộn để khám phá"
         },
         "pillars": {
             "heading": "Đọc truyện thoải mái — và xuất bản gọn gàng khi cần",
@@ -5259,7 +5265,8 @@
             "link-cli-readme": "Tài liệu CLI",
             "link-privacy": "Chính sách riêng tư",
             "link-security": "Chính sách bảo mật",
-            "link-license": "Giấy phép (GPL-3.0)"
+            "link-license": "Giấy phép (GPL-3.0)",
+            "back-to-top": "Về đầu trang"
         }
     }
 }

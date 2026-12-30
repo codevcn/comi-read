@@ -1,9 +1,9 @@
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   OnInit,
@@ -17,6 +17,7 @@ import {ScrollTrigger} from 'gsap/ScrollTrigger';
 import {SettingsService} from '../admin/settings.service';
 import {NavService} from '../_services/nav.service';
 import {AccountService} from '../_services/account.service';
+import type {ComiHeroThreeScene} from './hero-three-scene';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -36,7 +37,6 @@ export interface ShowcaseVolume {
   metaKey: string;
   pageKey: string;
   progress: number;
-  accent: 'primary' | 'warm' | 'cool';
 }
 
 export const DESKTOP_CLIENT_VERSION = 'v0.4.0';
@@ -50,6 +50,9 @@ export const SECURITY_URL = `${GITHUB_REPO_URL}/blob/main/SECURITY.md`;
 export const LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
 
 const LANG_STORAGE_KEY = 'comi-landing-lang';
+const WORDMARK_PULSE_INTERVAL_S = 3;
+const WORDMARK_BASE_COLOR = 'rgba(239, 239, 239, 0.14)';
+const WORDMARK_ACCENT_COLOR = '#4ac694';
 
 const CLI_SNIPPETS: Record<CliTab, CliSnippet> = {
   agent: {
@@ -90,7 +93,6 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     metaKey: 'hero.vol-2-meta',
     pageKey: 'hero.vol-2-page',
     progress: 34,
-    accent: 'cool',
   },
   {
     id: 'manga',
@@ -100,7 +102,6 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     metaKey: 'hero.vol-1-meta',
     pageKey: 'hero.vol-1-page',
     progress: 68,
-    accent: 'primary',
   },
   {
     id: 'novel',
@@ -110,9 +111,13 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     metaKey: 'hero.vol-3-meta',
     pageKey: 'hero.vol-3-page',
     progress: 85,
-    accent: 'warm',
   },
 ];
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 @Component({
   selector: 'app-landing-page',
@@ -130,7 +135,8 @@ export class LandingPageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly scrollRoot = viewChild<ElementRef<HTMLElement>>('scrollRoot');
-  private readonly heroStage = viewChild<ElementRef<HTMLElement>>('heroStage');
+  private readonly threeHost = viewChild<ElementRef<HTMLElement>>('threeHost');
+  private readonly heroPin = viewChild<ElementRef<HTMLElement>>('heroPin');
 
   readonly clientVersion = DESKTOP_CLIENT_VERSION;
   readonly installerFilename = INSTALLER_FILENAME;
@@ -149,6 +155,7 @@ export class LandingPageComponent implements OnInit {
   readonly activeVolumeIndex = signal<number>(1);
   readonly copied = signal(false);
   readonly scrolled = signal(false);
+  readonly webglReady = signal(false);
 
   readonly volumes = SHOWCASE_VOLUMES;
   readonly activeVolume = computed(() => this.volumes[this.activeVolumeIndex()]);
@@ -158,23 +165,52 @@ export class LandingPageComponent implements OnInit {
   readonly archiveFormats = ['CBZ', 'ZIP', 'CBR', 'RAR', 'CBT'] as const;
   readonly bookFormats = ['EPUB', 'PDF'] as const;
   readonly marqueeItems = ['MANGA', 'WEBTOON', 'COMIC', 'LIGHT NOVEL', 'EPUB', 'PDF', 'CBZ', 'OPDS', 'KOREADER', 'KOBO'] as const;
+  readonly footerLetters = ['C', 'O', 'M', 'I', ' ', 'R', 'E', 'A', 'D'] as const;
+  readonly spectrumBars = Array.from({length: 18}, (_, i) => ({
+    idx: i,
+    level: (0.28 + ((i * 37 + 19) % 68) / 100).toFixed(2),
+    delay: `${(-i * 0.19).toFixed(2)}s`,
+    peak: i % 5 === 2,
+  }));
 
   private mm?: gsap.MatchMedia;
   private copyTimer?: ReturnType<typeof setTimeout>;
-  private pointerCleanup?: () => void;
+  private threeScene?: ComiHeroThreeScene;
+  private footerPointerCleanup?: () => void;
+  private wordmarkPulseCall?: gsap.core.Tween;
+  private wordmarkPulseObserver?: IntersectionObserver;
+  private wordmarkPulseTl?: gsap.core.Timeline;
+  private wordmarkVisibilityCleanup?: () => void;
+  private hoveredWordmarkChar: HTMLElement | null = null;
+  private pulsedWordmarkChar: HTMLElement | null = null;
+  private lastWordmarkPulseIndex = -1;
+  private readonly wordmarkHoverTweens = new WeakMap<HTMLElement, gsap.core.Tween[]>();
+  private threeMountToken = 0;
+  private motionInitialized = false;
+  private destroyed = false;
   private isMobileViewport = false;
-  private isTabletViewport = false;
 
   constructor() {
     this.navService.hideNavBar();
     this.navService.hideSideNav();
 
-    afterNextRender(() => {
-      this.setupMotion();
+    // Wait until *transloco actually stamps #scrollRoot into the DOM
+    effect(() => {
+      const rootEl = this.scrollRoot()?.nativeElement;
+      if (!rootEl || this.motionInitialized || this.destroyed) return;
+      this.motionInitialized = true;
+      requestAnimationFrame(() => {
+        if (!this.destroyed && rootEl.isConnected) {
+          this.setupMotion();
+        }
+      });
     });
 
     this.destroyRef.onDestroy(() => {
-      this.pointerCleanup?.();
+      this.destroyed = true;
+      this.stopWordmarkAutoPulse();
+      this.footerPointerCleanup?.();
+      this.destroyThreeScene();
       this.mm?.revert();
       if (this.copyTimer) clearTimeout(this.copyTimer);
     });
@@ -218,13 +254,30 @@ export class LandingPageComponent implements OnInit {
   onScroll(): void {
     const root = this.scrollRoot()?.nativeElement;
     if (!root) return;
-    this.scrolled.set(root.scrollTop > 24);
+    this.scrolled.set(root.scrollTop > 36);
   }
 
   selectVolume(index: number): void {
     if (this.activeVolumeIndex() === index) return;
     this.activeVolumeIndex.set(index);
-    this.animateDeckPositions(index, this.prefersReducedMotion());
+    this.threeScene?.setActiveVolume(index);
+
+    const root = this.scrollRoot()?.nativeElement;
+    if (!root) return;
+
+    const barFill = root.querySelector<HTMLElement>('.cr-sample-bar-fill');
+    if (barFill) {
+      gsap.to(barFill, {
+        scaleX: this.volumes[index].progress / 100,
+        duration: this.prefersReducedMotion() ? 0 : 0.45,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    }
+
+    if (this.isMobileViewport) {
+      this.animateMobileDeck(index, this.prefersReducedMotion());
+    }
   }
 
   selectCliTab(tab: CliTab): void {
@@ -246,6 +299,58 @@ export class LandingPageComponent implements OnInit {
     });
   }
 
+  onWordmarkCharEnter(event: MouseEvent): void {
+    if (this.prefersReducedMotion() || this.isMobileViewport) return;
+    const el = event.currentTarget as HTMLElement | null;
+    if (!el) return;
+    this.hoveredWordmarkChar = el;
+    this.killHoverTweens(el);
+    if (this.pulsedWordmarkChar === el) {
+      this.wordmarkPulseTl?.kill();
+      this.wordmarkPulseTl = undefined;
+      this.pulsedWordmarkChar = null;
+    }
+    const lean = Math.random() > 0.5 ? 5 : -5;
+    this.wordmarkHoverTweens.set(el, [
+      gsap.to(el, {
+        y: -16,
+        scale: 1.09,
+        rotation: lean,
+        duration: 0.28,
+        ease: 'back.out(2.2)',
+      }),
+      gsap.to(el, {
+        color: WORDMARK_ACCENT_COLOR,
+        duration: 0.22,
+        ease: 'power2.out',
+      }),
+    ]);
+  }
+
+  onWordmarkCharLeave(event: MouseEvent): void {
+    if (this.prefersReducedMotion() || this.isMobileViewport) return;
+    const el = event.currentTarget as HTMLElement | null;
+    if (!el) return;
+    if (this.hoveredWordmarkChar === el) {
+      this.hoveredWordmarkChar = null;
+    }
+    this.killHoverTweens(el);
+    this.wordmarkHoverTweens.set(el, [
+      gsap.to(el, {
+        y: 0,
+        scale: 1,
+        rotation: 0,
+        duration: 0.55,
+        ease: 'elastic.out(1, 0.45)',
+      }),
+      gsap.to(el, {
+        color: WORDMARK_BASE_COLOR,
+        duration: 0.38,
+        ease: 'power2.out',
+      }),
+    ]);
+  }
+
   async copySnippet(): Promise<void> {
     const text = this.currentCommandText();
     try {
@@ -265,59 +370,85 @@ export class LandingPageComponent implements OnInit {
     this.copyTimer = setTimeout(() => this.copied.set(false), 1800);
   }
 
-  private getVolumeSlotTransform(cardIndex: number, activeIndex: number): {x: number; y: number; rotation: number; scale: number; zIndex: number} {
-    const delta = cardIndex - activeIndex;
-    const spreadX = this.isMobileViewport ? 78 : this.isTabletViewport ? 118 : 142;
-    const dropY = this.isMobileViewport ? 20 : 26;
-    const tilt = this.isMobileViewport ? 9.5 : 11.5;
-
-    if (delta === 0) {
-      return {x: 0, y: 0, rotation: 0, scale: 1, zIndex: 3};
+  private async mountThreeScene(): Promise<void> {
+    const host = this.threeHost()?.nativeElement;
+    if (!host) return;
+    const token = ++this.threeMountToken;
+    try {
+      const mod = await import('./hero-three-scene');
+      if (token !== this.threeMountToken || this.destroyed || !host.isConnected) return;
+      this.threeScene?.dispose();
+      this.threeScene = new mod.ComiHeroThreeScene(host, {
+        coverUrls: this.volumes.map(v => v.image),
+        initialActiveIndex: this.activeVolumeIndex(),
+      });
+      this.webglReady.set(true);
+    } catch {
+      // Graceful fallback to atmospheric CSS + static/deck visuals if WebGL is unavailable
+      this.webglReady.set(false);
     }
-    if (delta === -1 || delta === 2) {
-      return {x: -spreadX, y: dropY, rotation: -tilt, scale: 0.87, zIndex: 2};
-    }
-    return {x: spreadX, y: dropY + 4, rotation: tilt, scale: 0.87, zIndex: 1};
   }
 
-  private animateDeckPositions(activeIndex: number, instant = false): void {
+  private destroyThreeScene(): void {
+    this.threeMountToken++;
+    if (this.threeScene) {
+      this.threeScene.dispose();
+      this.threeScene = undefined;
+    }
+    this.webglReady.set(false);
+  }
+
+  private applyHeroPresentation(progress: number): void {
+    const pin = this.heroPin()?.nativeElement;
+    if (!pin) return;
+    const p = Math.max(0, Math.min(1, progress));
+    const centering = smoothstep(0.08, 0.38, p);
+    const retreat = smoothstep(0.38, 0.72, p);
+    const framing = smoothstep(0.72, 1.0, p);
+    const uiFade = 1 - smoothstep(0.14, 0.44, p);
+    const notesFade = 1 - smoothstep(0.32, 0.62, p);
+
+    pin.style.setProperty('--frame-inset', `${(framing * 24).toFixed(2)}px`);
+    pin.style.setProperty('--frame-top-inset', `${(framing * 84).toFixed(2)}px`);
+    pin.style.setProperty('--frame-radius', `${(framing * 22).toFixed(2)}px`);
+    pin.style.setProperty('--frame-border-alpha', (framing * 0.55).toFixed(3));
+    pin.style.setProperty('--scene-scale', (1 - framing * 0.04).toFixed(4));
+    pin.style.setProperty('--hero-ui-opacity', uiFade.toFixed(3));
+    pin.style.setProperty('--hero-scrim-opacity', (1 - smoothstep(0.16, 0.54, p) * 0.85).toFixed(3));
+    pin.style.setProperty('--hero-ui-shift', `${(-smoothstep(0.12, 0.46, p) * 28).toFixed(2)}px`);
+    pin.style.setProperty('--hero-notes-opacity', notesFade.toFixed(3));
+    pin.style.setProperty('--hero-ui-events', uiFade > 0.12 ? 'auto' : 'none');
+
+    this.threeScene?.setPresentation({progress: p, centering, retreat, framing});
+  }
+
+  private resetHeroPresentation(): void {
+    const pin = this.heroPin()?.nativeElement;
+    if (!pin) return;
+    ['--frame-inset', '--frame-top-inset', '--frame-radius', '--frame-border-alpha', '--scene-scale', '--hero-ui-opacity', '--hero-scrim-opacity', '--hero-ui-shift', '--hero-notes-opacity', '--hero-ui-events'].forEach(prop => {
+      pin.style.removeProperty(prop);
+    });
+  }
+
+  private animateMobileDeck(activeIndex: number, instant = false): void {
     const root = this.scrollRoot()?.nativeElement;
     if (!root) return;
-    const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-volume-card]'));
-    const barFill = root.querySelector<HTMLElement>('.cr-reader-bar-fill');
-    const stripInfo = root.querySelector<HTMLElement>('.cr-reader-strip-info');
-
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-mobile-card]'));
     cards.forEach((card, i) => {
-      const pose = this.getVolumeSlotTransform(i, activeIndex);
-      gsap.set(card, {zIndex: pose.zIndex});
+      const delta = i - activeIndex;
+      const x = delta === 0 ? 0 : delta === -1 || delta === 2 ? -76 : 76;
+      const y = delta === 0 ? 0 : 18;
+      const rotation = delta === 0 ? 0 : delta === -1 || delta === 2 ? -9.5 : 9.5;
+      const scale = delta === 0 ? 1 : 0.86;
+      const zIndex = delta === 0 ? 3 : delta === -1 || delta === 2 ? 2 : 1;
+      gsap.set(card, {zIndex});
       gsap.to(card, {
-        x: pose.x,
-        y: pose.y,
-        rotation: pose.rotation,
-        scale: pose.scale,
-        duration: instant ? 0 : 0.56,
+        x, y, rotation, scale,
+        duration: instant ? 0 : 0.48,
         ease: 'power3.out',
         overwrite: 'auto',
       });
     });
-
-    if (barFill) {
-      const targetScale = this.volumes[activeIndex].progress / 100;
-      gsap.to(barFill, {
-        scaleX: targetScale,
-        duration: instant ? 0 : 0.5,
-        ease: 'power3.out',
-        overwrite: 'auto',
-      });
-    }
-
-    if (stripInfo && !instant) {
-      gsap.fromTo(
-        stripInfo,
-        {autoAlpha: 0, y: 5},
-        {autoAlpha: 1, y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform,opacity,visibility'}
-      );
-    }
   }
 
   private resolveInitialLang(): LandingLang {
@@ -348,29 +479,31 @@ export class LandingPageComponent implements OnInit {
         isDesktop: '(min-width: 1024px)',
         isTablet: '(min-width: 768px) and (max-width: 1023px)',
         isMobile: '(max-width: 767px)',
-        canHover: '(hover: hover) and (pointer: fine)',
         reduceMotion: '(prefers-reduced-motion: reduce)',
       },
       context => {
-        const {isDesktop, isTablet, isMobile, canHover, reduceMotion} = context.conditions ?? {};
+        const {isDesktop, isTablet, isMobile, reduceMotion} = context.conditions ?? {};
         this.isMobileViewport = Boolean(isMobile);
-        this.isTabletViewport = Boolean(isTablet);
 
-        const activeIdx = this.activeVolumeIndex();
-        const barFill = root.querySelector<HTMLElement>('.cr-reader-bar-fill');
-        const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-volume-card]'));
+        const barFill = root.querySelector<HTMLElement>('.cr-sample-bar-fill');
+        if (barFill) {
+          gsap.set(barFill, {scaleX: this.volumes[this.activeVolumeIndex()].progress / 100, transformOrigin: 'left center'});
+        }
 
         if (reduceMotion || userNoMotion) {
-          gsap.set('[data-hero-line], [data-hero-item], [data-reveal], .cr-term-line, .cr-reader-strip, .cr-float-badge', {
+          this.stopWordmarkAutoPulse();
+          this.destroyThreeScene();
+          this.resetHeroPresentation();
+          gsap.set('[data-hero-line], [data-hero-item], [data-reveal], .cr-term-line, .cr-draw-rule, [data-footer-col], .cr-wm-char, .cr-footer-curtain-rule', {
             autoAlpha: 1,
             clearProps: 'transform,clipPath',
           });
-          this.animateDeckPositions(activeIdx, true);
-          gsap.set('.cr-draw-rule', {scaleX: 1});
+          gsap.set('.cr-draw-rule, .cr-footer-curtain-rule', {scaleX: 1});
+          this.animateMobileDeck(this.activeVolumeIndex(), true);
           return;
         }
 
-        // Scroll progress bar pinned inside sticky header
+        // Scroll progress bar inside sticky header
         const progressEl = root.querySelector('.cr-scroll-progress');
         if (progressEl) {
           gsap.set(progressEl, {scaleX: 0, transformOrigin: 'left center'});
@@ -387,30 +520,26 @@ export class LandingPageComponent implements OnInit {
           });
         }
 
-        // Focal Moment 1: Masked headline entrance + Comic Volume Deck Fan-Out
+        // Hero entrance choreography (never blocks visibility waiting on WebGL)
         const heroTl = gsap.timeline({defaults: {ease: 'power4.out'}});
         const heroLines = root.querySelectorAll('[data-hero-line]');
         const heroItems = root.querySelectorAll('[data-hero-item]');
-        const readerStrip = root.querySelector('.cr-reader-strip');
-        const floatBadge = root.querySelector('.cr-float-badge');
-
         if (heroLines.length) {
           heroTl.from(heroLines, {
             yPercent: 108,
             autoAlpha: 0,
             duration: isMobile ? 0.48 : 0.72,
-            stagger: 0.09,
+            stagger: 0.08,
             clearProps: 'transform,opacity,visibility',
           });
         }
-
         if (heroItems.length) {
           heroTl.from(
             heroItems,
             {
-              y: isMobile ? 12 : 20,
+              y: isMobile ? 12 : 18,
               autoAlpha: 0,
-              duration: isMobile ? 0.36 : 0.55,
+              duration: isMobile ? 0.36 : 0.56,
               stagger: 0.06,
               clearProps: 'transform,opacity,visibility',
             },
@@ -418,141 +547,41 @@ export class LandingPageComponent implements OnInit {
           );
         }
 
-        if (cards.length) {
-          cards.forEach((card, i) => {
-            const pose = this.getVolumeSlotTransform(i, activeIdx);
-            gsap.set(card, {zIndex: pose.zIndex, autoAlpha: 0, x: 0, y: 36, rotation: 0, scale: 0.86});
-            heroTl.to(
-              card,
-              {
-                autoAlpha: 1,
-                x: pose.x,
-                y: pose.y,
-                rotation: pose.rotation,
-                scale: pose.scale,
-                duration: isMobile ? 0.55 : 0.82,
-                ease: i === activeIdx ? 'power4.out' : 'back.out(1.3)',
-              },
-              0.14 + (i === activeIdx ? 0 : 0.14)
-            );
-          });
-        }
+        // Desktop / Tablet: Lazy-load Three.js 3D reading room + Pinned 3-phase Scroll Storytelling
+        if (isDesktop || isTablet) {
+          this.applyHeroPresentation(0);
+          void this.mountThreeScene();
 
-        if (readerStrip) {
-          heroTl.from(
-            readerStrip,
-            {y: 22, autoAlpha: 0, scale: 0.96, duration: 0.52, ease: 'power3.out', clearProps: 'transform,opacity,visibility'},
-            isMobile ? 0.34 : 0.48
-          );
-        }
-
-        if (barFill) {
-          gsap.set(barFill, {scaleX: 0, transformOrigin: 'left center'});
-          heroTl.to(barFill, {scaleX: this.volumes[activeIdx].progress / 100, duration: 0.78, ease: 'power3.out'}, isMobile ? 0.42 : 0.58);
-        }
-
-        if (floatBadge) {
-          heroTl.from(
-            floatBadge,
-            {y: -14, autoAlpha: 0, scale: 0.88, duration: 0.45, ease: 'back.out(1.6)', clearProps: 'transform,opacity,visibility'},
-            isMobile ? 0.46 : 0.62
-          );
-        }
-
-        // Focal Moment 2: Scroll-scrubbed shelf fan-spread on hero exit (desktop & tablet)
-        const deckSpread = root.querySelector<HTMLElement>('.cr-deck-scroll-layer');
-        if (deckSpread && !isMobile) {
-          gsap.to(deckSpread, {
-            yPercent: -8,
-            scale: 1.04,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: '#hero',
+          const storyEl = root.querySelector<HTMLElement>('.cr-hero-story');
+          if (storyEl) {
+            ScrollTrigger.create({
+              trigger: storyEl,
               scroller: root,
               start: 'top top',
-              end: 'bottom top',
-              scrub: 0.65,
-            },
+              end: 'bottom bottom',
+              scrub: true,
+              onUpdate: self => this.applyHeroPresentation(self.progress),
+            });
+          }
+        } else {
+          // Mobile: crisp CSS fanned deck (zero Three.js download, zero sticky 225vh)
+          this.destroyThreeScene();
+          this.resetHeroPresentation();
+          const mCards = Array.from(root.querySelectorAll<HTMLElement>('[data-mobile-card]'));
+          const activeIdx = this.activeVolumeIndex();
+          mCards.forEach((card, i) => {
+            const delta = i - activeIdx;
+            const x = delta === 0 ? 0 : delta === -1 || delta === 2 ? -76 : 76;
+            const y = delta === 0 ? 0 : 18;
+            const rotation = delta === 0 ? 0 : delta === -1 || delta === 2 ? -9.5 : 9.5;
+            const scale = delta === 0 ? 1 : 0.86;
+            const zIndex = delta === 0 ? 3 : delta === -1 || delta === 2 ? 2 : 1;
+            gsap.set(card, {zIndex, autoAlpha: 0, x: 0, y: 28, rotation: 0, scale: 0.88});
+            heroTl.to(card, {autoAlpha: 1, x, y, rotation, scale, duration: 0.55, ease: 'back.out(1.25)'}, 0.16);
           });
-
-          const leftCard = cards[0];
-          const rightCard = cards[2];
-          if (leftCard) {
-            gsap.to(leftCard, {
-              xPercent: -26,
-              ease: 'none',
-              scrollTrigger: {
-                trigger: '#hero',
-                scroller: root,
-                start: 'top top',
-                end: 'bottom top',
-                scrub: 0.7,
-              },
-            });
-          }
-          if (rightCard) {
-            gsap.to(rightCard, {
-              xPercent: 26,
-              ease: 'none',
-              scrollTrigger: {
-                trigger: '#hero',
-                scroller: root,
-                start: 'top top',
-                end: 'bottom top',
-                scrub: 0.7,
-              },
-            });
-          }
         }
 
-        // Desktop-only ambient float + multi-depth pointer parallax
-        if (isDesktop) {
-          if (floatBadge) {
-            gsap.to(floatBadge, {
-              y: -7,
-              duration: 2.6,
-              ease: 'sine.inOut',
-              repeat: -1,
-              yoyo: true,
-              delay: 1.1,
-            });
-          }
-
-          const stage = this.heroStage()?.nativeElement;
-          const parallaxLayer = root.querySelector<HTMLElement>('.cr-deck-inner');
-          if (stage && parallaxLayer && canHover) {
-            const xTo = gsap.quickTo(parallaxLayer, 'x', {duration: 0.45, ease: 'power3.out'});
-            const yTo = gsap.quickTo(parallaxLayer, 'y', {duration: 0.45, ease: 'power3.out'});
-            const rotYTo = gsap.quickTo(parallaxLayer, 'rotationY', {duration: 0.55, ease: 'power3.out'});
-            const rotXTo = gsap.quickTo(parallaxLayer, 'rotationX', {duration: 0.55, ease: 'power3.out'});
-            const badgeXTo = floatBadge ? gsap.quickTo(floatBadge, 'x', {duration: 0.5, ease: 'power3.out'}) : null;
-            const onMove = (e: MouseEvent) => {
-              const rect = stage.getBoundingClientRect();
-              const nx = (e.clientX - rect.left) / rect.width - 0.5;
-              const ny = (e.clientY - rect.top) / rect.height - 0.5;
-              xTo(nx * 14);
-              yTo(ny * 8);
-              rotYTo(nx * 9);
-              rotXTo(-ny * 6);
-              badgeXTo?.(-nx * 18);
-            };
-            const onLeave = () => {
-              xTo(0);
-              yTo(0);
-              rotYTo(0);
-              rotXTo(0);
-              badgeXTo?.(0);
-            };
-            stage.addEventListener('mousemove', onMove, {passive: true});
-            stage.addEventListener('mouseleave', onLeave);
-            this.pointerCleanup = () => {
-              stage.removeEventListener('mousemove', onMove);
-              stage.removeEventListener('mouseleave', onLeave);
-            };
-          }
-        }
-
-        // Focal Moment 3: Counter-scrolling kinetic format marquee band (scrubbed directly to scroll)
+        // Counter-scrolling kinetic format marquee band
         const trackA = root.querySelector<HTMLElement>('.cr-marquee-track-a');
         const trackB = root.querySelector<HTMLElement>('.cr-marquee-track-b');
         const marqueeBand = root.querySelector<HTMLElement>('.cr-marquee-band');
@@ -589,7 +618,7 @@ export class LandingPageComponent implements OnInit {
           );
         }
 
-        // Ink divider rule sweeps on section entry
+        // Accent rule sweeps
         root.querySelectorAll<HTMLElement>('.cr-draw-rule').forEach(rule => {
           gsap.fromTo(
             rule,
@@ -651,14 +680,300 @@ export class LandingPageComponent implements OnInit {
           });
         }
 
+        // Footer Living Colophon Choreography (Curtain Rule + Elastic Mascot + Rotating Stamp + Letter Wave)
+        const footerEl = root.querySelector<HTMLElement>('.cr-footer');
+        if (footerEl) {
+          const curtainRule = footerEl.querySelector<HTMLElement>('.cr-footer-curtain-rule');
+          if (curtainRule) {
+            gsap.fromTo(
+              curtainRule,
+              {scaleX: 0, transformOrigin: 'center center'},
+              {
+                scaleX: 1,
+                duration: isMobile ? 0.55 : 0.9,
+                ease: 'expo.out',
+                scrollTrigger: {trigger: footerEl, scroller: root, start: 'top 92%', once: true},
+              }
+            );
+          }
+
+          const footerCols = footerEl.querySelectorAll<HTMLElement>('[data-footer-col]');
+          if (footerCols.length) {
+            gsap.from(footerCols, {
+              y: isMobile ? 16 : 28,
+              autoAlpha: 0,
+              duration: isMobile ? 0.4 : 0.62,
+              stagger: 0.08,
+              ease: 'power3.out',
+              clearProps: 'transform,opacity,visibility',
+              scrollTrigger: {trigger: footerEl, scroller: root, start: 'top 90%', once: true},
+            });
+          }
+
+          const footerLogo = footerEl.querySelector<HTMLElement>('.cr-footer-logo');
+          if (footerLogo) {
+            gsap.from(footerLogo, {
+              scale: 0.45,
+              rotation: -24,
+              duration: 0.78,
+              ease: 'back.out(2.2)',
+              clearProps: 'transform',
+              scrollTrigger: {trigger: footerEl, scroller: root, start: 'top 88%', once: true},
+            });
+
+            if (isDesktop) {
+              const xTo = gsap.quickTo(footerLogo, 'x', {duration: 0.35, ease: 'power3.out'});
+              const yTo = gsap.quickTo(footerLogo, 'y', {duration: 0.35, ease: 'power3.out'});
+              const rotTo = gsap.quickTo(footerLogo, 'rotation', {duration: 0.4, ease: 'power3.out'});
+              const lockup = footerEl.querySelector<HTMLElement>('.cr-footer-logo-lockup');
+              if (lockup) {
+                const onMove = (e: MouseEvent) => {
+                  const rect = lockup.getBoundingClientRect();
+                  const nx = (e.clientX - rect.left) / rect.width - 0.5;
+                  const ny = (e.clientY - rect.top) / rect.height - 0.5;
+                  xTo(nx * 16);
+                  yTo(ny * 10);
+                  rotTo(nx * 18);
+                };
+                const onLeave = () => {
+                  xTo(0);
+                  yTo(0);
+                  rotTo(0);
+                };
+                lockup.addEventListener('mousemove', onMove, {passive: true});
+                lockup.addEventListener('mouseleave', onLeave);
+                this.footerPointerCleanup = () => {
+                  lockup.removeEventListener('mousemove', onMove);
+                  lockup.removeEventListener('mouseleave', onLeave);
+                };
+              }
+            }
+          }
+
+          const stampRing = footerEl.querySelector<HTMLElement>('.cr-stamp-ring');
+          if (stampRing) {
+            gsap.fromTo(
+              stampRing,
+              {rotation: 0},
+              {
+                rotation: 180,
+                ease: 'none',
+                scrollTrigger: {trigger: footerEl, scroller: root, start: 'top bottom', end: 'bottom bottom', scrub: isMobile ? true : 0.4},
+              }
+            );
+          }
+
+          const wmChars = footerEl.querySelectorAll<HTMLElement>('.cr-wm-char');
+          if (wmChars.length) {
+            gsap.fromTo(
+              wmChars,
+              {
+                yPercent: 118,
+                rotation: i => (i % 2 === 0 ? -9 : 9),
+                skewY: isMobile ? 4 : 9,
+                autoAlpha: 0.08,
+              },
+              {
+                yPercent: 0,
+                rotation: 0,
+                skewY: 0,
+                autoAlpha: 1,
+                ease: 'power3.out',
+                stagger: {each: 0.055, from: 'center'},
+                scrollTrigger: {
+                  trigger: footerEl.querySelector('.cr-footer-wordmark-wrap') ?? footerEl,
+                  scroller: root,
+                  start: 'top 99%',
+                  end: 'bottom bottom',
+                  scrub: isMobile ? true : 0.55,
+                },
+              }
+            );
+            this.setupWordmarkAutoPulse(root, footerEl, wmChars, Boolean(isMobile));
+          }
+        }
+
         return () => {
-          this.pointerCleanup?.();
-          this.pointerCleanup = undefined;
+          this.stopWordmarkAutoPulse();
+          this.footerPointerCleanup?.();
+          this.footerPointerCleanup = undefined;
+          this.destroyThreeScene();
+          this.resetHeroPresentation();
         };
       },
       root
     );
 
     requestAnimationFrame(() => ScrollTrigger.refresh());
+  }
+
+  private killHoverTweens(el: HTMLElement): void {
+    const prev = this.wordmarkHoverTweens.get(el);
+    if (!prev) return;
+    prev.forEach(tween => tween.kill());
+    this.wordmarkHoverTweens.delete(el);
+  }
+
+  private resetWordmarkChar(el: HTMLElement): void {
+    if (this.destroyed || el === this.hoveredWordmarkChar) return;
+    gsap.set(el, {
+      y: 0,
+      scale: 1,
+      rotation: 0,
+      clearProps: 'color',
+    });
+  }
+
+  private setupWordmarkAutoPulse(
+    root: HTMLElement,
+    footerEl: HTMLElement,
+    wmChars: NodeListOf<HTMLElement>,
+    isMobile: boolean
+  ): void {
+    this.stopWordmarkAutoPulse();
+    const chars = Array.from(wmChars);
+    if (!chars.length) return;
+
+    let isVisible = false;
+
+    const pauseScheduler = () => {
+      this.wordmarkPulseCall?.kill();
+      this.wordmarkPulseCall = undefined;
+    };
+
+    const runAndReschedule = () => {
+      this.wordmarkPulseCall = undefined;
+      if (this.destroyed || !isVisible || document.hidden || this.prefersReducedMotion()) return;
+
+      const candidates = chars
+        .map((el, idx) => ({el, idx}))
+        .filter(item => item.el !== this.hoveredWordmarkChar);
+      if (candidates.length) {
+        const nonRepeating =
+          candidates.length > 1
+            ? candidates.filter(item => item.idx !== this.lastWordmarkPulseIndex)
+            : candidates;
+        const picked = nonRepeating[Math.floor(Math.random() * nonRepeating.length)];
+        this.lastWordmarkPulseIndex = picked.idx;
+
+        if (this.wordmarkPulseTl) {
+          const prevEl = this.pulsedWordmarkChar;
+          this.wordmarkPulseTl.kill();
+          this.wordmarkPulseTl = undefined;
+          if (prevEl) this.resetWordmarkChar(prevEl);
+        }
+
+        this.pulsedWordmarkChar = picked.el;
+        const lean = Math.random() > 0.5 ? 5 : -5;
+        const lift = isMobile ? -10 : -16;
+        const scale = isMobile ? 1.07 : 1.09;
+
+        const tl = gsap.timeline({
+          onComplete: () => {
+            if (this.wordmarkPulseTl === tl) {
+              this.wordmarkPulseTl = undefined;
+              this.pulsedWordmarkChar = null;
+            }
+          },
+        });
+        tl.to(
+          picked.el,
+          {
+            y: lift,
+            scale,
+            rotation: lean,
+            duration: 0.28,
+            ease: 'back.out(2.2)',
+          },
+          0
+        )
+          .to(
+            picked.el,
+            {
+              color: WORDMARK_ACCENT_COLOR,
+              duration: 0.22,
+              ease: 'power2.out',
+            },
+            0
+          )
+          .to(
+            picked.el,
+            {
+              y: 0,
+              scale: 1,
+              rotation: 0,
+              duration: 0.62,
+              ease: 'elastic.out(1, 0.45)',
+            },
+            0.46
+          )
+          .to(
+            picked.el,
+            {
+              color: WORDMARK_BASE_COLOR,
+              duration: 0.42,
+              ease: 'power2.out',
+            },
+            0.46
+          );
+        this.wordmarkPulseTl = tl;
+      }
+
+      // Use GSAP's ticker clock so auto-pulse stays in lockstep with tween playback under throttled rAF
+      this.wordmarkPulseCall = gsap.delayedCall(WORDMARK_PULSE_INTERVAL_S, runAndReschedule);
+    };
+
+    const startScheduler = () => {
+      if (this.wordmarkPulseCall || this.destroyed || !isVisible || document.hidden) return;
+      this.wordmarkPulseCall = gsap.delayedCall(WORDMARK_PULSE_INTERVAL_S, runAndReschedule);
+    };
+
+    const target = footerEl.querySelector<HTMLElement>('.cr-footer-wordmark-wrap') ?? footerEl;
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.wordmarkPulseObserver = new IntersectionObserver(
+        entries => {
+          isVisible = entries.some(entry => entry.isIntersecting);
+          if (isVisible) {
+            startScheduler();
+          } else {
+            pauseScheduler();
+          }
+        },
+        {root, threshold: 0.05}
+      );
+      this.wordmarkPulseObserver.observe(target);
+    } else {
+      isVisible = true;
+      startScheduler();
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        pauseScheduler();
+      } else if (isVisible) {
+        startScheduler();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    this.wordmarkVisibilityCleanup = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }
+
+  private stopWordmarkAutoPulse(): void {
+    this.wordmarkPulseObserver?.disconnect();
+    this.wordmarkPulseObserver = undefined;
+    this.wordmarkVisibilityCleanup?.();
+    this.wordmarkVisibilityCleanup = undefined;
+    this.wordmarkPulseCall?.kill();
+    this.wordmarkPulseCall = undefined;
+    if (this.wordmarkPulseTl) {
+      this.wordmarkPulseTl.kill();
+      this.wordmarkPulseTl = undefined;
+    }
+    if (this.pulsedWordmarkChar) {
+      this.resetWordmarkChar(this.pulsedWordmarkChar);
+      this.pulsedWordmarkChar = null;
+    }
   }
 }

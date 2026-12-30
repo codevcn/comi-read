@@ -5154,7 +5154,13 @@
             "vol-3-title": "After-Hours Archive",
             "vol-3-meta": "Book 03 · Bookmarked",
             "vol-3-page": "Page 184 / 216",
-            "reader-chip-label": "Continue reading"
+            "reader-chip-label": "Continue reading",
+            "sample-heading": "Inside your reading room",
+            "note-1": "Every series stays neatly organized across shared and personal shelves.",
+            "note-2": "Resume every page seamlessly across web, OPDS, KOReader, and Kobo.",
+            "note-3": "Built for CBZ, ZIP, CBR, RAR, CBT, EPUB, and PDF.",
+            "note-4": "Translators can publish directly with the Windows app and CLI.",
+            "scroll-hint": "Scroll to explore"
         },
         "pillars": {
             "heading": "Reading comes first — publishing fits right alongside it",
@@ -5258,7 +5264,8 @@
             "link-cli-readme": "CLI Reference",
             "link-privacy": "Privacy Policy",
             "link-security": "Security Policy",
-            "link-license": "License (GPL-3.0)"
+            "link-license": "License (GPL-3.0)",
+            "back-to-top": "Back to top"
         }
     }
 }

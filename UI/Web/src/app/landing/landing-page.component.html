@@ -55,114 +55,145 @@
   </header>
 
   <main class="cr-landing-main">
-    <!-- 1. Hero — Comic Reading Platform First -->
-    <section id="hero" class="cr-hero">
-      <div class="cr-container cr-hero-grid">
-        <div class="cr-hero-copy">
-          <h1 class="cr-hero-title">
-            <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-1')}}</span></span>
-            <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-2')}}</span></span>
-          </h1>
-          <p class="cr-hero-sub" data-hero-item>{{t('hero.subtitle')}}</p>
+    <!-- 1. Pinned 3D Comic Reading Room Hero (blood-lab inspired 3-phase scroll storytelling) -->
+    <section id="hero" class="cr-hero-story">
+      <div class="cr-hero-pin" #heroPin>
+        <div #heroFrame class="cr-hero-frame" [class.has-webgl]="webglReady()">
+          <!-- Layer 0: Three.js WebGL Stage (desktop/tablet lazy-loaded) -->
+          <div #threeHost class="cr-three-scene" aria-hidden="true"></div>
+          <div class="cr-hero-scrim" aria-hidden="true"></div>
 
-          <div class="cr-cta-row" data-hero-item>
-            @if (registrationEnabled() === true) {
-              <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-btn-lg">
-                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
-                <span>{{t('hero.cta-read')}}</span>
-                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
-              </a>
-              <a routerLink="/login" class="cr-btn cr-btn-secondary cr-btn-lg">{{t('hero.cta-sign-in')}}</a>
-            } @else {
-              <a routerLink="/login" class="cr-btn cr-btn-primary cr-btn-lg">
-                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
-                <span>{{t('hero.cta-read')}}</span>
-                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
-              </a>
-            }
-          </div>
+          <!-- Layer 1: Foreground Editorial HUD -->
+          <div class="cr-hero-hud">
+            <div class="cr-container cr-hero-hud-grid">
+              <div class="cr-hero-intro">
+                <h1 class="cr-hero-title">
+                  <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-1')}}</span></span>
+                  <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-2')}}</span></span>
+                </h1>
+                <p class="cr-hero-sub" data-hero-item>{{t('hero.subtitle')}}</p>
 
-          <div class="cr-hero-secondary-links" data-hero-item>
-            <a [href]="installerDownloadUrl" [attr.download]="installerFilename" class="cr-download-inline">
-              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.555 1.375L0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4l.026 6.378L16 16V8.395zM16 0L7.33 1.244v6.414H16z"/></svg>
-              <span>{{t('hero.cta-download', {version: clientVersion})}}</span>
-              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg>
-            </a>
-          </div>
+                <div class="cr-cta-row" data-hero-item>
+                  @if (registrationEnabled() === true) {
+                    <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-btn-lg">
+                      <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+                      <span>{{t('hero.cta-read')}}</span>
+                      <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+                    </a>
+                    <a routerLink="/login" class="cr-btn cr-btn-secondary cr-btn-lg">{{t('hero.cta-sign-in')}}</a>
+                  } @else {
+                    <a routerLink="/login" class="cr-btn cr-btn-primary cr-btn-lg">
+                      <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+                      <span>{{t('hero.cta-read')}}</span>
+                      <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+                    </a>
+                  }
+                </div>
 
-          @if (registrationEnabled() === false) {
-            <p class="cr-reg-closed" data-hero-item>
-              <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-              <span>{{t('hero.registration-closed')}}</span>
-            </p>
-          }
+                <div class="cr-hero-secondary-links" data-hero-item>
+                  <a [href]="installerDownloadUrl" [attr.download]="installerFilename" class="cr-download-inline">
+                    <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.555 1.375L0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4l.026 6.378L16 16V8.395zM16 0L7.33 1.244v6.414H16z"/></svg>
+                    <span>{{t('hero.cta-download', {version: clientVersion})}}</span>
+                    <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg>
+                  </a>
+                </div>
 
-          <p class="cr-trust-note" data-hero-item>{{t('hero.guide-note')}}</p>
-        </div>
-
-        <!-- Interactive 3-Volume Comic Shelf & Reader Showcase -->
-        <div #heroStage class="cr-hero-stage" [attr.aria-label]="t('hero.deck-aria')">
-          <div class="cr-stage-glow" aria-hidden="true"></div>
-          <div class="cr-stage-dots" aria-hidden="true"></div>
-
-          <div class="cr-deck-scroll-layer">
-            <div class="cr-deck-inner">
-              <div class="cr-float-badge" aria-hidden="true">
-                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
-                <span>{{t('hero.reader-chip-label')}}</span>
-              </div>
-
-              <div class="cr-volume-deck">
-                @for (vol of volumes; track vol.id; let idx = $index) {
-                  <button
-                    type="button"
-                    class="cr-volume-card"
-                    [class.is-active]="activeVolumeIndex() === idx"
-                    [attr.aria-pressed]="activeVolumeIndex() === idx"
-                    [attr.aria-label]="t(vol.titleKey)"
-                    data-volume-card
-                    (mouseenter)="selectVolume(idx)"
-                    (click)="selectVolume(idx)">
-                    <img
-                      [src]="vol.image"
-                      [alt]="t(vol.titleKey)"
-                      width="260"
-                      height="390"
-                      [attr.loading]="idx === 1 ? 'eager' : 'lazy'"
-                      decoding="async"
-                      class="cr-volume-img" />
-                    <span class="cr-volume-scrim" aria-hidden="true"></span>
-                    <span class="cr-volume-top">
-                      <span class="cr-format-pill">{{t(vol.tagKey)}}</span>
-                    </span>
-                    <span class="cr-volume-bottom">
-                      <strong class="cr-volume-title">{{t(vol.titleKey)}}</strong>
-                      <span class="cr-volume-meta">{{t(vol.metaKey)}}</span>
-                      <span class="cr-volume-bar" aria-hidden="true">
-                        <span class="cr-volume-bar-fill" [style.width.%]="vol.progress"></span>
-                      </span>
-                    </span>
-                  </button>
+                @if (registrationEnabled() === false) {
+                  <p class="cr-reg-closed" data-hero-item>
+                    <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                    <span>{{t('hero.registration-closed')}}</span>
+                  </p>
                 }
+
+                <p class="cr-trust-note" data-hero-item>{{t('hero.guide-note')}}</p>
               </div>
 
-              <div class="cr-reader-strip" aria-live="polite">
-                <div class="cr-reader-strip-info">
-                  <span class="cr-reader-strip-icon" aria-hidden="true">
-                    <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
-                  </span>
-                  <div class="cr-reader-strip-copy">
+              <!-- Mobile CSS Deck fallback (shown <= 767px; zero Three.js cost) -->
+              <div class="cr-mobile-deck-wrap" [attr.aria-label]="t('hero.deck-aria')">
+                <div class="cr-mobile-deck">
+                  @for (vol of volumes; track vol.id; let idx = $index) {
+                    <button
+                      type="button"
+                      class="cr-mobile-card"
+                      [class.is-active]="activeVolumeIndex() === idx"
+                      [attr.aria-pressed]="activeVolumeIndex() === idx"
+                      [attr.aria-label]="t(vol.titleKey)"
+                      data-mobile-card
+                      (click)="selectVolume(idx)">
+                      <img [src]="vol.image" [alt]="t(vol.titleKey)" width="180" height="270" loading="eager" decoding="async" />
+                      <span class="cr-mobile-card-scrim" aria-hidden="true"></span>
+                      <span class="cr-mobile-card-meta">
+                        <span class="cr-format-pill">{{t(vol.tagKey)}}</span>
+                        <strong>{{t(vol.titleKey)}}</strong>
+                      </span>
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <!-- Frosted Glass Reading Panel (echoes blood-lab.html lab-sample) -->
+              <aside class="cr-sample-glass" data-hero-item [attr.aria-label]="t('hero.sample-heading')">
+                <div class="cr-sample-top">
+                  <svg class="cr-svg-icon cr-inline-accent" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
+                  <span>{{t('hero.reader-chip-label')}}</span>
+                </div>
+
+                <div class="cr-sample-current" aria-live="polite">
+                  <img
+                    [src]="activeVolume().image"
+                    [alt]="t(activeVolume().titleKey)"
+                    width="54"
+                    height="81"
+                    class="cr-sample-thumb" />
+                  <div class="cr-sample-copy">
+                    <span class="cr-format-pill">{{t(activeVolume().tagKey)}}</span>
                     <strong>{{t(activeVolume().titleKey)}}</strong>
-                    <span>{{t(activeVolume().pageKey)}} · {{activeVolume().progress}}%</span>
+                    <span class="cr-sample-page">{{t(activeVolume().pageKey)}} · {{activeVolume().progress}}%</span>
                   </div>
                 </div>
-                <div class="cr-reader-bar" aria-hidden="true">
-                  <span class="cr-reader-bar-fill"></span>
+
+                <div class="cr-sample-bar" aria-hidden="true">
+                  <span class="cr-sample-bar-fill"></span>
                 </div>
-              </div>
+
+                <div class="cr-sample-thumbs" role="group" [attr.aria-label]="t('hero.deck-aria')">
+                  @for (vol of volumes; track vol.id; let idx = $index) {
+                    <button
+                      type="button"
+                      class="cr-thumb-btn"
+                      [class.is-active]="activeVolumeIndex() === idx"
+                      [attr.aria-pressed]="activeVolumeIndex() === idx"
+                      [attr.aria-label]="t(vol.titleKey)"
+                      (click)="selectVolume(idx)">
+                      <img [src]="vol.image" [alt]="t(vol.titleKey)" width="60" height="90" loading="eager" decoding="async" />
+                    </button>
+                  }
+                </div>
+
+                <div class="cr-sample-spectrum" aria-hidden="true">
+                  @for (bar of spectrumBars; track bar.idx) {
+                    <span
+                      [class.is-peak]="bar.peak"
+                      [style.--bar-level]="bar.level"
+                      [style.--bar-delay]="bar.delay"></span>
+                  }
+                </div>
+              </aside>
+            </div>
+
+            <!-- Bottom Reading Notes (desktop/tablet, fades gently during retreat) -->
+            <div class="cr-container cr-hero-notes" aria-hidden="true">
+              <p>{{t('hero.note-1')}}</p>
+              <p>{{t('hero.note-2')}}</p>
+              <p>{{t('hero.note-3')}}</p>
+              <p class="cr-hero-note-right">
+                <span>{{t('hero.note-4')}}</span>
+                <span class="cr-scroll-cue">{{t('hero.scroll-hint')}} ↓</span>
+              </p>
             </div>
           </div>
         </div>
+        <div class="cr-hero-frame-border" aria-hidden="true"></div>
       </div>
     </section>
 
@@ -470,17 +501,18 @@
     </section>
   </main>
 
-  <footer class="cr-footer">
+  <footer class="cr-footer" #footerEl>
+    <div class="cr-footer-curtain-rule" aria-hidden="true"></div>
     <div class="cr-container cr-footer-grid">
-      <div class="cr-footer-brand">
+      <div class="cr-footer-brand" data-footer-col>
         <a class="cr-brand cr-footer-logo-lockup" href="#hero" (click)="scrollToSection('hero', $event)">
-          <img src="assets/images/logo.svg" alt="" width="56" height="56" class="cr-footer-logo" aria-hidden="true" />
+          <img src="assets/images/logo.svg" alt="" width="60" height="60" class="cr-footer-logo" aria-hidden="true" />
           <span class="cr-brand-name cr-footer-brand-name">Comi Read</span>
         </a>
         <p>{{t('footer.tagline')}}</p>
       </div>
 
-      <div class="cr-footer-col">
+      <div class="cr-footer-col" data-footer-col>
         <h4>{{t('footer.col-product')}}</h4>
         <a routerLink="/login">{{t('nav.sign-in')}}</a>
         @if (registrationEnabled() === true) {
@@ -489,13 +521,45 @@
         <a [href]="releasesUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-releases', {version: clientVersion})}}</a>
       </div>
 
-      <div class="cr-footer-col">
+      <div class="cr-footer-col" data-footer-col>
         <h4>{{t('footer.col-docs')}}</h4>
         <a [href]="githubUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-github')}}</a>
         <a [href]="cliReadmeUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-cli-readme')}}</a>
         <a [href]="privacyUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-privacy')}}</a>
         <a [href]="securityUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-security')}}</a>
         <a [href]="licenseUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-license')}}</a>
+      </div>
+
+      <div class="cr-footer-stamp-wrap" data-footer-col>
+        <button
+          type="button"
+          class="cr-top-stamp"
+          [attr.aria-label]="t('footer.back-to-top')"
+          (click)="scrollToSection('hero', $event)">
+          <svg class="cr-stamp-ring" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="44" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 7" />
+          </svg>
+          <span class="cr-stamp-center" aria-hidden="true">
+            <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12l7-7l7 7m-7 7V5"/></svg>
+          </span>
+        </button>
+        <span class="cr-stamp-label">{{t('footer.back-to-top')}}</span>
+      </div>
+    </div>
+
+    <!-- Giant Living Colophon Wordmark (scroll-scrubbed wave + interactive spring bounce) -->
+    <div class="cr-container cr-footer-wordmark-wrap" aria-hidden="true">
+      <div class="cr-footer-wordmark">
+        @for (ch of footerLetters; track $index) {
+          @if (ch === ' ') {
+            <span class="cr-wm-space">&nbsp;</span>
+          } @else {
+            <span
+              class="cr-wm-char"
+              (mouseenter)="onWordmarkCharEnter($event)"
+              (mouseleave)="onWordmarkCharLeave($event)">{{ch}}</span>
+          }
+        }
       </div>
     </div>
   </footer>
