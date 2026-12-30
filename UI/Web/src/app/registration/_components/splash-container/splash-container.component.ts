@@ -1,5 +1,6 @@
 import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
 import {NgStyle} from "@angular/common";
+import {RouterLink} from "@angular/router";
 import {NavService} from "../../../_services/nav.service";
 
 @Component({
@@ -9,7 +10,8 @@ import {NavService} from "../../../_services/nav.service";
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
   imports: [
-      NgStyle
+      NgStyle,
+      RouterLink
   ]
 })
 export class SplashContainerComponent {

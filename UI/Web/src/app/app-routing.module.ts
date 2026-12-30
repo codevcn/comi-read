@@ -1,5 +1,8 @@
 import {Routes} from '@angular/router';
+import {inject} from '@angular/core';
+import {Router} from '@angular/router';
 import {authGuard} from './_guards/auth.guard';
+import {AccountService} from './_services/account.service';
 import {libraryAccessGuard} from './_guards/library-access.guard';
 import {libraryResolver} from "./_resolvers/library.resolver";
 import {seriesResolver} from "./_resolvers/series.resolver";
@@ -10,7 +13,19 @@ import {readingListResolver} from "./_resolvers/reading-list.resolver";
 import {UrlFilterResolver} from "./_resolvers/url-filter.resolver";
 import {ThemeComponent} from "./single-module/theme/theme.component";
 
+const redirectIfAuthenticatedGuard = () => {
+  const accountService = inject(AccountService);
+  const router = inject(Router);
+  return accountService.isLoggedIn() ? router.createUrlTree(['/home']) : true;
+};
+
 export const routes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    canActivate: [redirectIfAuthenticatedGuard],
+    loadComponent: () => import('./landing/landing-page.component').then(m => m.LandingPageComponent)
+  },
   {
     path: '',
     canActivate: [authGuard],
@@ -137,8 +152,7 @@ export const routes: Routes = [
             loadChildren: () => import('./_routes/pdf-reader.router.module').then(m => m.routes)
           }
         ]
-      },
-      { path: '', pathMatch: 'full', redirectTo: 'home' }
+      }
     ]
   },
   {

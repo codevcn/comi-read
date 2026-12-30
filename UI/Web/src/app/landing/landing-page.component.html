@@ -1,0 +1,502 @@
+<div #scrollRoot class="cr-landing" (scroll)="onScroll()" *transloco="let t; prefix: 'landing-page'">
+  <header class="cr-header" [class.is-scrolled]="scrolled()">
+    <div class="cr-container cr-header-inner">
+      <a class="cr-brand" href="#hero" (click)="scrollToSection('hero', $event)">
+        <img src="assets/images/logo.svg" alt="" width="34" height="34" class="cr-brand-logo" aria-hidden="true" />
+        <span class="cr-brand-name">Comi Read</span>
+      </a>
+
+      <nav class="cr-nav-desktop" aria-label="Primary">
+        <a href="#pillars" (click)="scrollToSection('pillars', $event)">{{t('nav.features')}}</a>
+        <a href="#libraries" (click)="scrollToSection('libraries', $event)">{{t('nav.libraries')}}</a>
+        <a href="#formats" (click)="scrollToSection('formats', $event)">{{t('nav.formats')}}</a>
+        <a href="#desktop" (click)="scrollToSection('desktop', $event)">{{t('nav.desktop')}}</a>
+        <a href="#security" (click)="scrollToSection('security', $event)">{{t('nav.security')}}</a>
+      </nav>
+
+      <div class="cr-header-actions">
+        <div class="cr-lang-switch" role="group" [attr.aria-label]="t('nav.switch-lang-label')">
+          <button type="button" [class.is-active]="activeLang() === 'vi'" (click)="switchLanguage('vi')">VI</button>
+          <button type="button" [class.is-active]="activeLang() === 'en'" (click)="switchLanguage('en')">EN</button>
+        </div>
+        <a routerLink="/login" class="cr-btn cr-btn-ghost cr-header-cta">{{t('nav.sign-in')}}</a>
+        @if (registrationEnabled() === true) {
+          <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-header-cta">{{t('nav.register')}}</a>
+        }
+        <button
+          type="button"
+          class="cr-menu-toggle"
+          [attr.aria-expanded]="mobileMenuOpen()"
+          [attr.aria-label]="t('nav.toggle-menu')"
+          (click)="toggleMobileMenu()">
+          <i class="fa-solid" [class.fa-bars]="!mobileMenuOpen()" [class.fa-xmark]="mobileMenuOpen()" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
+    @if (mobileMenuOpen()) {
+      <div class="cr-mobile-drawer">
+        <div class="cr-container cr-mobile-drawer-inner">
+          <a href="#pillars" (click)="scrollToSection('pillars', $event)">{{t('nav.features')}}</a>
+          <a href="#libraries" (click)="scrollToSection('libraries', $event)">{{t('nav.libraries')}}</a>
+          <a href="#formats" (click)="scrollToSection('formats', $event)">{{t('nav.formats')}}</a>
+          <a href="#desktop" (click)="scrollToSection('desktop', $event)">{{t('nav.desktop')}}</a>
+          <a href="#security" (click)="scrollToSection('security', $event)">{{t('nav.security')}}</a>
+          <div class="cr-mobile-drawer-actions">
+            <a routerLink="/login" class="cr-btn cr-btn-ghost">{{t('nav.sign-in')}}</a>
+            @if (registrationEnabled() === true) {
+              <a routerLink="/registration/register" class="cr-btn cr-btn-primary">{{t('nav.register')}}</a>
+            }
+          </div>
+        </div>
+      </div>
+    }
+    <div class="cr-scroll-progress" aria-hidden="true"></div>
+  </header>
+
+  <main class="cr-landing-main">
+    <!-- 1. Hero — Comic Reading Platform First -->
+    <section id="hero" class="cr-hero">
+      <div class="cr-container cr-hero-grid">
+        <div class="cr-hero-copy">
+          <h1 class="cr-hero-title">
+            <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-1')}}</span></span>
+            <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-2')}}</span></span>
+          </h1>
+          <p class="cr-hero-sub" data-hero-item>{{t('hero.subtitle')}}</p>
+
+          <div class="cr-cta-row" data-hero-item>
+            @if (registrationEnabled() === true) {
+              <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-btn-lg">
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+                <span>{{t('hero.cta-read')}}</span>
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+              </a>
+              <a routerLink="/login" class="cr-btn cr-btn-secondary cr-btn-lg">{{t('hero.cta-sign-in')}}</a>
+            } @else {
+              <a routerLink="/login" class="cr-btn cr-btn-primary cr-btn-lg">
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+                <span>{{t('hero.cta-read')}}</span>
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+              </a>
+            }
+          </div>
+
+          <div class="cr-hero-secondary-links" data-hero-item>
+            <a [href]="installerDownloadUrl" [attr.download]="installerFilename" class="cr-download-inline">
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.555 1.375L0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4l.026 6.378L16 16V8.395zM16 0L7.33 1.244v6.414H16z"/></svg>
+              <span>{{t('hero.cta-download', {version: clientVersion})}}</span>
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg>
+            </a>
+          </div>
+
+          @if (registrationEnabled() === false) {
+            <p class="cr-reg-closed" data-hero-item>
+              <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+              <span>{{t('hero.registration-closed')}}</span>
+            </p>
+          }
+
+          <p class="cr-trust-note" data-hero-item>{{t('hero.guide-note')}}</p>
+        </div>
+
+        <!-- Interactive 3-Volume Comic Shelf & Reader Showcase -->
+        <div #heroStage class="cr-hero-stage" [attr.aria-label]="t('hero.deck-aria')">
+          <div class="cr-stage-glow" aria-hidden="true"></div>
+          <div class="cr-stage-dots" aria-hidden="true"></div>
+
+          <div class="cr-deck-scroll-layer">
+            <div class="cr-deck-inner">
+              <div class="cr-float-badge" aria-hidden="true">
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
+                <span>{{t('hero.reader-chip-label')}}</span>
+              </div>
+
+              <div class="cr-volume-deck">
+                @for (vol of volumes; track vol.id; let idx = $index) {
+                  <button
+                    type="button"
+                    class="cr-volume-card"
+                    [class.is-active]="activeVolumeIndex() === idx"
+                    [attr.aria-pressed]="activeVolumeIndex() === idx"
+                    [attr.aria-label]="t(vol.titleKey)"
+                    data-volume-card
+                    (mouseenter)="selectVolume(idx)"
+                    (click)="selectVolume(idx)">
+                    <img
+                      [src]="vol.image"
+                      [alt]="t(vol.titleKey)"
+                      width="260"
+                      height="390"
+                      [attr.loading]="idx === 1 ? 'eager' : 'lazy'"
+                      decoding="async"
+                      class="cr-volume-img" />
+                    <span class="cr-volume-scrim" aria-hidden="true"></span>
+                    <span class="cr-volume-top">
+                      <span class="cr-format-pill">{{t(vol.tagKey)}}</span>
+                    </span>
+                    <span class="cr-volume-bottom">
+                      <strong class="cr-volume-title">{{t(vol.titleKey)}}</strong>
+                      <span class="cr-volume-meta">{{t(vol.metaKey)}}</span>
+                      <span class="cr-volume-bar" aria-hidden="true">
+                        <span class="cr-volume-bar-fill" [style.width.%]="vol.progress"></span>
+                      </span>
+                    </span>
+                  </button>
+                }
+              </div>
+
+              <div class="cr-reader-strip" aria-live="polite">
+                <div class="cr-reader-strip-info">
+                  <span class="cr-reader-strip-icon" aria-hidden="true">
+                    <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+                  </span>
+                  <div class="cr-reader-strip-copy">
+                    <strong>{{t(activeVolume().titleKey)}}</strong>
+                    <span>{{t(activeVolume().pageKey)}} · {{activeVolume().progress}}%</span>
+                  </div>
+                </div>
+                <div class="cr-reader-bar" aria-hidden="true">
+                  <span class="cr-reader-bar-fill"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Two Balanced Pillars: Reading First, Publishing Alongside -->
+    <section id="pillars" class="cr-section cr-section-band">
+      <div class="cr-container">
+        <h2 class="cr-section-title" data-reveal>{{t('pillars.heading')}}</h2>
+        <div class="cr-draw-rule" aria-hidden="true"></div>
+        <div class="cr-pillars">
+          <article class="cr-pillar" data-reveal>
+            <div class="cr-pillar-icon">
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m16 6l4 14M12 6v14M8 8v12M4 4v16"/></svg>
+            </div>
+            <h3>{{t('pillars.community-title')}}</h3>
+            <p>{{t('pillars.community-body')}}</p>
+            <ul class="cr-clean-list">
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.community-point-1')}}</span></li>
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.community-point-2')}}</span></li>
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.community-point-3')}}</span></li>
+            </ul>
+          </article>
+
+          <article class="cr-pillar" data-reveal>
+            <div class="cr-pillar-icon">
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></g></svg>
+            </div>
+            <h3>{{t('pillars.publish-title')}}</h3>
+            <p>{{t('pillars.publish-body')}}</p>
+            <ul class="cr-clean-list">
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.publish-point-1')}}</span></li>
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.publish-point-2')}}</span></li>
+              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.publish-point-3')}}</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Hybrid Libraries -->
+    <section id="libraries" class="cr-section">
+      <div class="cr-container">
+        <div class="cr-section-head" data-reveal>
+          <h2 class="cr-section-title">{{t('libraries.heading')}}</h2>
+          <p class="cr-section-sub">{{t('libraries.subtitle')}}</p>
+        </div>
+
+        <div class="cr-ledger" role="table" [attr.aria-label]="t('libraries.heading')" data-reveal>
+          <div class="cr-ledger-row cr-ledger-head" role="row">
+            <div role="columnheader">{{t('libraries.col-capability')}}</div>
+            <div role="columnheader">
+              <span class="cr-scope-badge cr-scope-community"><i class="fa-solid fa-users" aria-hidden="true"></i> {{t('libraries.col-community')}}</span>
+              <span class="cr-scope-desc">{{t('libraries.community-desc')}}</span>
+            </div>
+            <div role="columnheader">
+              <span class="cr-scope-badge cr-scope-personal"><i class="fa-solid fa-lock" aria-hidden="true"></i> {{t('libraries.col-personal')}}</span>
+              <span class="cr-scope-desc">{{t('libraries.personal-desc')}}</span>
+            </div>
+          </div>
+
+          <div class="cr-ledger-row" role="row">
+            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-read')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-read-community')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-read-personal')}}</div>
+          </div>
+
+          <div class="cr-ledger-row" role="row">
+            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-upload')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-upload-community')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-upload-personal')}}</div>
+          </div>
+
+          <div class="cr-ledger-row" role="row">
+            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-manage')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-manage-community')}}</div>
+            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-manage-personal')}}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Formats & Protocols -->
+    <section id="formats" class="cr-section cr-section-band">
+      <div class="cr-container">
+        <div class="cr-section-head" data-reveal>
+          <h2 class="cr-section-title">{{t('formats.heading')}}</h2>
+          <p class="cr-section-sub">{{t('formats.subtitle')}}</p>
+        </div>
+
+        <div class="cr-formats-grid">
+          <div class="cr-format-group" data-reveal>
+            <h3>
+              <svg class="cr-svg-icon cr-inline-accent" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+              {{t('formats.group-archive')}}
+            </h3>
+            <div class="cr-glyph-row">
+              @for (fmt of archiveFormats; track fmt) {
+                <span class="cr-format-chip cr-format-archive">{{fmt}}</span>
+              }
+            </div>
+            <p>{{t('formats.group-archive-desc')}}</p>
+          </div>
+
+          <div class="cr-format-group" data-reveal>
+            <h3>
+              <svg class="cr-svg-icon cr-inline-accent" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M5 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-4.4M7 18h.01"/><rect width="8" height="14" x="3" y="8" rx="2"/></g></svg>
+              {{t('formats.group-books')}}
+            </h3>
+            <div class="cr-glyph-row">
+              @for (fmt of bookFormats; track fmt) {
+                <span class="cr-format-chip cr-format-book">{{fmt}}</span>
+              }
+            </div>
+            <p>{{t('formats.group-books-desc')}}</p>
+          </div>
+        </div>
+
+        <div class="cr-protocols" data-reveal>
+          <span class="cr-protocols-label">{{t('formats.group-apps')}}</span>
+          <div class="cr-protocol-list">
+            @for (proto of protocols; track proto) {
+              <span class="cr-protocol-item">{{proto}}</span>
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- Kinetic scroll-scrubbed reading format band -->
+      <div class="cr-marquee-band" aria-hidden="true">
+        <div class="cr-marquee-track cr-marquee-track-a">
+          @for (item of marqueeItems; track item + '-a1') {
+            <span class="cr-marquee-word">{{item}}</span>
+            <span class="cr-marquee-sep"></span>
+          }
+          @for (item of marqueeItems; track item + '-a2') {
+            <span class="cr-marquee-word">{{item}}</span>
+            <span class="cr-marquee-sep"></span>
+          }
+        </div>
+        <div class="cr-marquee-track cr-marquee-track-b">
+          @for (item of marqueeItems; track item + '-b1') {
+            <span class="cr-marquee-word is-outline">{{item}}</span>
+            <span class="cr-marquee-sep"></span>
+          }
+          @for (item of marqueeItems; track item + '-b2') {
+            <span class="cr-marquee-word is-outline">{{item}}</span>
+            <span class="cr-marquee-sep"></span>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Companion Tools: Desktop App & CLI -->
+    <section id="desktop" class="cr-section">
+      <div class="cr-container">
+        <div class="cr-desktop-grid">
+          <div class="cr-desktop-copy">
+            <h2 class="cr-section-title" data-reveal>{{t('desktop.heading')}}</h2>
+            <p class="cr-section-sub" data-reveal>{{t('desktop.subtitle')}}</p>
+
+            <div class="cr-tool-pair" data-reveal>
+              <div class="cr-tool-item">
+                <h3><i class="fa-solid fa-window-maximize" aria-hidden="true"></i> {{t('desktop.gui-title')}}</h3>
+                <p>{{t('desktop.gui-body')}}</p>
+              </div>
+              <div class="cr-tool-item">
+                <h3><i class="fa-solid fa-code" aria-hidden="true"></i> {{t('desktop.cli-title')}}</h3>
+                <p>{{t('desktop.cli-body')}}</p>
+              </div>
+            </div>
+
+            <div class="cr-cta-row" data-reveal>
+              <a [href]="installerDownloadUrl" [attr.download]="installerFilename" class="cr-btn cr-btn-primary">
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.555 1.375L0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4l.026 6.378L16 16V8.395zM16 0L7.33 1.244v6.414H16z"/></svg>
+                <span>{{t('desktop.cta-download', {version: clientVersion})}}</span>
+                <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg>
+              </a>
+              <a [href]="cliReadmeUrl" target="_blank" rel="noopener noreferrer" class="cr-btn cr-btn-outline">
+                {{t('desktop.cta-docs')}}
+                <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+              </a>
+            </div>
+          </div>
+
+          <div class="cr-terminal" data-reveal>
+            <div class="cr-terminal-bar">
+              <div class="cr-terminal-tabs" role="tablist">
+                <button type="button" role="tab" [attr.aria-selected]="activeCliTab() === 'agent'" [class.is-active]="activeCliTab() === 'agent'" (click)="selectCliTab('agent')">{{t('desktop.tab-agent')}}</button>
+                <button type="button" role="tab" [attr.aria-selected]="activeCliTab() === 'upload'" [class.is-active]="activeCliTab() === 'upload'" (click)="selectCliTab('upload')">{{t('desktop.tab-upload')}}</button>
+                <button type="button" role="tab" [attr.aria-selected]="activeCliTab() === 'update'" [class.is-active]="activeCliTab() === 'update'" (click)="selectCliTab('update')">{{t('desktop.tab-update')}}</button>
+              </div>
+              <button type="button" class="cr-copy-btn" (click)="copySnippet()">
+                <i class="fa-solid" [class.fa-check]="copied()" [class.fa-copy]="!copied()" aria-hidden="true"></i>
+                <span>{{copied() ? t('desktop.copied') : t('desktop.copy')}}</span>
+              </button>
+            </div>
+            <div class="cr-terminal-meta">{{t('desktop.terminal-title', {version: clientVersion})}}</div>
+            <pre class="cr-terminal-body"><code>@for (line of currentSnippet().lines; track line) {<span class="cr-term-line"><span class="cr-prompt" aria-hidden="true">&gt; </span>{{line}}</span>}<span class="cr-cursor" aria-hidden="true"></span></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Privacy & Security -->
+    <section id="security" class="cr-section cr-section-band">
+      <div class="cr-container">
+        <div class="cr-section-head-icon" data-reveal>
+          <svg class="cr-svg-icon cr-inline-accent" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12l2 2l4-4"/></g></svg>
+          <h2 class="cr-section-title">{{t('security.heading')}}</h2>
+        </div>
+        <div class="cr-spec-rows">
+          <div class="cr-spec-row" data-reveal>
+            <h3>{{t('security.row-1-title')}}</h3>
+            <p>{{t('security.row-1-body')}}</p>
+          </div>
+          <div class="cr-spec-row" data-reveal>
+            <h3>{{t('security.row-2-title')}}</h3>
+            <p>{{t('security.row-2-body')}}</p>
+          </div>
+          <div class="cr-spec-row" data-reveal>
+            <h3>{{t('security.row-3-title')}}</h3>
+            <p>{{t('security.row-3-body')}}</p>
+          </div>
+          <div class="cr-spec-row" data-reveal>
+            <h3>{{t('security.row-4-title')}}</h3>
+            <p>{{t('security.row-4-body')}}</p>
+          </div>
+          <div class="cr-spec-row" data-reveal>
+            <h3>{{t('security.row-5-title')}}</h3>
+            <p>{{t('security.row-5-body')}}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Start by Role -->
+    <section id="start" class="cr-section">
+      <div class="cr-container">
+        <h2 class="cr-section-title" data-reveal>{{t('start.heading')}}</h2>
+        <div class="cr-draw-rule" aria-hidden="true"></div>
+        <div class="cr-paths">
+          <article class="cr-path" data-reveal>
+            <h3><i class="fa-solid fa-glasses" aria-hidden="true"></i> {{t('start.reader-title')}}</h3>
+            <ol>
+              <li>{{t('start.reader-step-1')}}</li>
+              <li>{{t('start.reader-step-2')}}</li>
+              <li>{{t('start.reader-step-3')}}</li>
+            </ol>
+          </article>
+
+          <article class="cr-path" data-reveal>
+            <h3><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> {{t('start.creator-title')}}</h3>
+            <ol>
+              <li>{{t('start.creator-step-1')}}</li>
+              <li>{{t('start.creator-step-2')}}</li>
+              <li>{{t('start.creator-step-3')}}</li>
+            </ol>
+          </article>
+
+          <article class="cr-path" data-reveal>
+            <h3><i class="fa-solid fa-robot" aria-hidden="true"></i> {{t('start.agent-title')}}</h3>
+            <ol>
+              <li>{{t('start.agent-step-1')}}</li>
+              <li>{{t('start.agent-step-2')}}</li>
+              <li>{{t('start.agent-step-3')}}</li>
+            </ol>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Closing CTA -->
+    <section id="closing" class="cr-closing">
+      <div class="cr-container cr-closing-inner" data-reveal>
+        <h2>{{t('closing.heading')}}</h2>
+        <p class="cr-closing-sub">{{t('closing.subtitle')}}</p>
+        <div class="cr-cta-row cr-cta-center">
+          @if (registrationEnabled() === true) {
+            <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-btn-lg">
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+              <span>{{t('closing.cta-read')}}</span>
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+            </a>
+            <a routerLink="/login" class="cr-btn cr-btn-secondary cr-btn-lg">{{t('closing.cta-sign-in')}}</a>
+          } @else {
+            <a routerLink="/login" class="cr-btn cr-btn-primary cr-btn-lg">
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
+              <span>{{t('closing.cta-read')}}</span>
+              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7l7 7l-7 7"/></svg>
+            </a>
+          }
+          <a [href]="installerDownloadUrl" [attr.download]="installerFilename" class="cr-btn cr-btn-outline cr-btn-lg">
+            <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.555 1.375L0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4l.026 6.378L16 16V8.395zM16 0L7.33 1.244v6.414H16z"/></svg>
+            <span>{{t('closing.cta-download', {version: clientVersion})}}</span>
+            <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg>
+          </a>
+        </div>
+        @if (registrationEnabled() === false) {
+          <p class="cr-reg-closed cr-reg-closed-center">
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+            <span>{{t('closing.registration-closed')}}</span>
+          </p>
+        }
+        <p class="cr-os-note">{{t('closing.os-note')}}</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="cr-footer">
+    <div class="cr-container cr-footer-grid">
+      <div class="cr-footer-brand">
+        <a class="cr-brand cr-footer-logo-lockup" href="#hero" (click)="scrollToSection('hero', $event)">
+          <img src="assets/images/logo.svg" alt="" width="56" height="56" class="cr-footer-logo" aria-hidden="true" />
+          <span class="cr-brand-name cr-footer-brand-name">Comi Read</span>
+        </a>
+        <p>{{t('footer.tagline')}}</p>
+      </div>
+
+      <div class="cr-footer-col">
+        <h4>{{t('footer.col-product')}}</h4>
+        <a routerLink="/login">{{t('nav.sign-in')}}</a>
+        @if (registrationEnabled() === true) {
+          <a routerLink="/registration/register">{{t('nav.register')}}</a>
+        }
+        <a [href]="releasesUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-releases', {version: clientVersion})}}</a>
+      </div>
+
+      <div class="cr-footer-col">
+        <h4>{{t('footer.col-docs')}}</h4>
+        <a [href]="githubUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-github')}}</a>
+        <a [href]="cliReadmeUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-cli-readme')}}</a>
+        <a [href]="privacyUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-privacy')}}</a>
+        <a [href]="securityUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-security')}}</a>
+        <a [href]="licenseUrl" target="_blank" rel="noopener noreferrer">{{t('footer.link-license')}}</a>
+      </div>
+    </div>
+  </footer>
+</div>

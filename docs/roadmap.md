@@ -16,7 +16,6 @@ Core features required to make the hybrid self-registering community model safe 
 | ID | Planned Work | Scope | Type | Status | Key Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | CR-12 | **Per-user storage & file quotas + disk-space alerts** — enforce byte/file caps on personal library uploads and surface honest usage in UI/API | `scope:server` | `type:feature` | `backlog` | Critical safeguard for single-VPS local disk before expanding open self-registration |
-| CR-13 | **Public landing page at `/`** — feature overview, `ComiRead-Setup` download CTA, Sign In / Register buttons (redirects to `/home` when authenticated) | `scope:web` | `type:feature` | `backlog` | Move `/` outside `authGuard`; **all** library/comic content stays authenticated and `X-Robots-Tag: noindex,nofollow` stays enabled |
 
 ## Phase 2 — Personal → Community Publishing & CLI / Agent Polish
 

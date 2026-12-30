@@ -50,6 +50,27 @@
 
     .logo-container {
         width: 100%;
+        .brand-home-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.3125rem;
+            color: inherit;
+            text-decoration: none;
+            border-radius: 0.5rem;
+            padding: 0.25rem 0.5rem;
+            transition: opacity 150ms ease, transform 150ms ease;
+
+            &:hover {
+                opacity: 0.9;
+                transform: translateY(-1px);
+            }
+
+            &:focus-visible {
+                outline: 2px solid var(--primary-color);
+                outline-offset: 4px;
+            }
+        }
         .logo {
             width: var(--login-logo-width);
             height: var(--login-logo-height);
@@ -58,6 +79,9 @@
             background-repeat: var(--login-logo-bg-repeat);
             display: inline-block;
             vertical-align: middle;
+        }
+        .brand-home-link h2 {
+            margin-left: 0;
         }
     }
 
