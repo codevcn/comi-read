@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.4.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\dist\comi-read-client"
@@ -68,7 +68,8 @@ Name: "{autoprograms}\Comi Read\Uninstall {#AppName}"; Filename: "{uninstallexe}
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#GuiExeName}"; IconFilename: "{app}\app-icon.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#GuiExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#GuiExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Check: not ShouldRelaunchGui
+Filename: "{app}\{#GuiExeName}"; Flags: nowait; Check: ShouldRelaunchGui
 
 [Code]
 const
@@ -247,6 +248,11 @@ begin
   end
   else
     Log('ERROR: Failed to update PATH during uninstall.');
+end;
+
+function ShouldRelaunchGui: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCHGUI|0}') = '1';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

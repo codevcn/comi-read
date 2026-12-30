@@ -39,7 +39,7 @@ For full capability specs, see [docs/features/](docs/README.md#feature-specifica
 comi-read/
 ├── server-nest/          # NestJS 11 backend, worker entrypoint & Jest tests (package version: 0.9.2-2)
 ├── UI/Web/               # Angular 22 web client (local notes: UI/Web/README.md)
-├── client-desktop/       # C++20 Qt 6 + vendored miniz core, CLI & GUI (unified SemVer: 0.3.1; client-desktop/README.md)
+├── client-desktop/       # C++20 Qt 6 + vendored miniz core, CLI & GUI (unified SemVer: 0.4.0; client-desktop/README.md)
 ├── brand-kit/            # Mascot Manga master logo, SVGs, favicons & ICOs (brand-kit/README.md)
 ├── contracts/upstream/   # Immutable Kavita v0.9.2.2 OpenAPI snapshot & parity manifest
 ├── deploy/vps/           # PM2 ecosystem, Nginx reverse-proxy template & VPS setup script
@@ -118,8 +118,8 @@ See the complete environment variable table in [docs/specs/architecture.md](docs
 
 `client-desktop/` compiles a shared headless core (`comi_ingest_core`) plus two Windows executables with embedded Mascot Manga icons:
 
-- **`comiread-cli.exe`:** Scriptable CLI supporting `auth` (`login | status | logout`), `capabilities`, `libraries`, `pack`, `upload`, `resume`, and `config` (`set | show | clear`), with `--json`, `--dry-run`, `--wait-scan`, `--overwrite`, and `--no-browser`.
-- **`comiread-gui.exe`:** Qt 6 Widgets app featuring browser login, drag-and-drop uploads, live target library selector, folder auto-watch, and system tray controls.
+- **`comiread-cli.exe`:** Scriptable CLI supporting `auth` (`login | status | logout`), `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config` (`set | show | clear`), and `update` (GitHub Releases + SHA-256 check/download/silent upgrade), with `--json`, `--dry-run`, `--wait-scan`, `--overwrite`, and `--no-browser`.
+- **`comiread-gui.exe`:** Qt 6 Widgets app featuring browser login, drag-and-drop uploads, live target library selector, folder auto-watch, system tray controls, bottom-right version badge, and built-in GitHub Releases updater (silent `24h` check + manual button + pre-login update banner).
 
 Build and package (PowerShell, repo root):
 
@@ -127,11 +127,11 @@ Build and package (PowerShell, repo root):
 # Portable onedir folder -> dist/comi-read-client/
 .\scripts\package-client-win.ps1
 
-# Single Inno Setup 6 Windows installer -> dist/installer/ComiRead-Setup-0.3.1.exe
+# Single Inno Setup 6 Windows installer -> dist/installer/ComiRead-Setup-0.4.0.exe
 .\scripts\package-client-win.ps1 -BuildInstaller
 ```
 
-Outputs `dist/comi-read-client/` (binaries, Qt/MinGW DLLs, `client-desktop/README.md`, `app-icon.ico`, and bundled licenses) and optionally `dist/installer/ComiRead-Setup-0.3.1.exe` (installs both CLI & GUI, adds install dir to `PATH` by default). See [client-desktop/README.md](client-desktop/README.md) and [docs/features/ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) for usage, AI-agent workflow, API contracts, and safety limits.
+Outputs `dist/comi-read-client/` (binaries, Qt/MinGW DLLs, `client-desktop/README.md`, `app-icon.ico`, and bundled licenses) and optionally `dist/installer/ComiRead-Setup-0.4.0.exe` (installs both CLI & GUI, adds install dir to `PATH` by default). See [client-desktop/README.md](client-desktop/README.md) and [docs/features/ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) for usage, AI-agent workflow, API contracts, and safety limits.
 
 ## Architecture
 

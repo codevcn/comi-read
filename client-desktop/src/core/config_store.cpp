@@ -208,4 +208,27 @@ QString ConfigStore::configFilePath() {
     return makeSettings().fileName();
 }
 
+UpdateCacheData ConfigStore::loadUpdateCache() {
+    QSettings s = makeSettings();
+    s.beginGroup(QStringLiteral("updates"));
+    UpdateCacheData d;
+    d.lastCheckedAt = s.value(QStringLiteral("lastCheckedAt"), 0).toLongLong();
+    d.etag = s.value(QStringLiteral("etag")).toString().trimmed();
+    d.cachedJson = s.value(QStringLiteral("cachedJson")).toString();
+    d.includePrerelease = s.value(QStringLiteral("includePrerelease"), false).toBool();
+    s.endGroup();
+    return d;
+}
+
+void ConfigStore::saveUpdateCache(const UpdateCacheData& data) {
+    QSettings s = makeSettings();
+    s.beginGroup(QStringLiteral("updates"));
+    s.setValue(QStringLiteral("lastCheckedAt"), data.lastCheckedAt);
+    s.setValue(QStringLiteral("etag"), data.etag.trimmed());
+    s.setValue(QStringLiteral("cachedJson"), data.cachedJson);
+    s.setValue(QStringLiteral("includePrerelease"), data.includePrerelease);
+    s.endGroup();
+    s.sync();
+}
+
 } // namespace comiread

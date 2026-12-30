@@ -1,6 +1,6 @@
 # Comi Read Desktop Client (`comiread-cli` & `comiread-gui`)
 
-> **Version:** `0.3.1` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
+> **Version:** `0.4.0` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
 > **Audience:** Human users **and** AI coding agents. Read this file once to operate `comiread-cli.exe` reliably without guessing flags, exit codes, or JSON contracts.
 
 ---
@@ -15,7 +15,7 @@ Keep all files in this directory together — **do not** move `comiread-cli.exe`
 - `LICENSE-comi-read.txt`, `LICENSE-miniz.txt` — Legal notices (GPL-3.0 / vendored `miniz` MIT).
 
 **PATH & terminal restart:**
-- If installed via `ComiRead-Setup-0.3.1.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
+- If installed via `ComiRead-Setup-0.4.0.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
 - Processes started *before* installation keep their previous `PATH` snapshot and must be restarted to resolve `comiread-cli` without a full path.
 - Default per-user install location: `%LOCALAPPDATA%\Programs\Comi Read`.
 
@@ -98,13 +98,14 @@ Syntax: `comiread-cli <command> [action] [options]`
 | `pack` | — | **No (offline)** | **No** | Pack `images` or `kannimy` folder into `.cbz` with `ComicInfo.xml` |
 | `upload` | — | Yes | Yes *(skipped if `--dry-run`)* | Inspect, optionally pack, chunk-upload, and trigger scan |
 | `resume` | — | Yes | Yes | Resume an incomplete chunked session by `--session <uuid>` |
+| `update` | — | **No** | **No** | Check, download, verify SHA-256, and launch Inno Setup upgrade from GitHub Releases (`codevcn/comi-read`) |
 
 ### Options
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `-h`, `--help` | — | Show full CLI help (options, env var, formats, exit codes) |
-| `-v`, `--version` | — | Print `comiread-cli 0.3.1` |
+| `-v`, `--version` | — | Print `comiread-cli 0.4.0` |
 | `--profile <name>` | `default` | Profile name for config & Credential Manager key |
 | `--server <url>` | profile | Comi Read server URL (`https://` required outside loopback) |
 | `--library <id>` | profile | Target Library ID (from `comiread-cli libraries`) |
@@ -119,8 +120,25 @@ Syntax: `comiread-cli <command> [action] [options]`
 | `--overwrite` | off | Overwrite existing server file when SHA-256 differs |
 | `--wait-scan` | off | Poll scan job until completion (up to 180s) |
 | `--no-browser` | off | Do not launch OS browser during `auth login`; print URL to stderr |
-| `--dry-run` | off | Plan chapters without uploading (still requires `--server`) |
+| `--dry-run` | off | Plan chapters (`upload`) or inspect upgrade plan (`update`) without side effects |
 | `--json` | off | Emit compact single-line JSON on stdout |
+| `--check` | off | Check latest GitHub release without downloading (`update`) |
+| `-y`, `--yes` | off | Skip confirmation prompt when installing updates (required in non-TTY scripts/agents) |
+| `--download-only` | off | Download & verify SHA-256 of the installer without running it (`update`; uses `--out` if set) |
+| `--to <ver>` | latest | Install/download a specific release version or tag, e.g. `0.3.2` or `v0.3.2` (`update`) |
+| `--include-prerelease` | off | Include prerelease versions when checking updates |
+| `--no-cache` | off | Bypass local `6h`/`24h` update check cache and ETag |
+| `--interactive` | off | Show Inno Setup wizard UI instead of silent upgrade (`update`) |
+| `--close-gui` | off | Allow closing a running `comiread-gui.exe` during CLI update |
+| `--keep-installer` | off | Keep previously downloaded setup files in the update cache directory |
+| `--exit-code` | off | With `update --check`, exit `10` when an update is available |
+
+**Quick self-update workflow (no login required):**
+```powershell
+comiread-cli update --check --json
+comiread-cli update --yes --close-gui --json
+```
+*(In-place upgrade works only on Inno Setup installs containing `unins000.exe`; `portable`/`dev` builds support `--check` and `--download-only`. The CLI exits `0` immediately after spawning the detached updater to avoid file-lock deadlocks with Inno Setup `CloseApplications`.)*
 
 ---
 
@@ -204,6 +222,7 @@ Supported image extensions (packed into `.cbz`): **`.png`, `.jpg`, `.jpeg`, `.we
 | `3` | Auth or permission error (`401`, `403`, not logged in, missing `Upload` role) | Stop and ask user to run `auth login` (or check `Upload` role / `COMI_INGEST_KEY`) |
 | `4` | Rejected or conflict (`400`, `409`, `413`, `422`, `503`, `507`, `maxFileBytes`) | On `409 conflict`, confirm before retrying with `--overwrite` |
 | `5` | Duplicate SHA-256 already exists on server (`ok: true, duplicate: true`) | Treat as idempotent success — **do not** fail or retry |
+| `10` | Update available *(only with `update --check --exit-code`)* | Run `comiread-cli update --yes` (or download manually) |
 
 **Default server ingest limits** (always prefer live values from `comiread-cli capabilities --json`):
 - Extensions: `.cbz`, `.zip`, `.epub`, `.pdf`
@@ -215,7 +234,7 @@ Supported image extensions (packed into `.cbz`): **`.png`, `.jpg`, `.jpeg`, `.we
 
 ## 8. GUI Quick Notes & Uninstall
 
-- Launch `comiread-gui` (or via Start Menu → **Comi Read**). Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
+- Launch `comiread-gui` (or via Start Menu → **Comi Read**). The current version (`v0.4.0`) is displayed in the bottom-right status bar alongside **Kiểm tra cập nhật** (silent background check every `24h`, manual button always bypasses cache). When a new release is detected, an update banner and **Cập nhật ngay** button appear right on the login screen (no sign-in required) and inside the workspace. Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
 - Uninstalling via Windows *Installed apps* removes the install directory, shortcuts, and the exact `PATH` entry while **preserving** saved credentials in Windows Credential Manager and INI config so upgrades never force re-login.
 - Upgrading runs seamlessly in-place; if `comiread-gui.exe` is running in the tray, Setup prompts to close it cleanly.
 

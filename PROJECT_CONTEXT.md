@@ -15,7 +15,7 @@
 - **Stack Summary:**
   - **Backend (`server-nest/`):** NestJS 11 (`@nestjs/platform-express` / Express 5), TypeORM `0.3.25`, `better-sqlite3` `12` (WAL), custom `ws` SignalR JSON v1 gateway, `@nestjs/schedule` cron, `chokidar` folder watcher, `sharp`/`yauzl`/`node-unrar-js`/`tar`/`pdf-lib`/`fast-xml-parser`/`archiver`.
   - **Web UI (`UI/Web/`):** Angular `22.1` **zoneless** SPA (`provideZonelessChangeDetection()`), standalone components, signals, Bootstrap `5.3.8`, `@ng-bootstrap/ng-bootstrap` `21`, `@jsverse/transloco` (`43` locales), `@microsoft/signalr` `10`, `ngx-extended-pdf-viewer`, `echarts`.
-  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.3.1`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.3.1.exe`).
+  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.4.0`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.4.0.exe`) with built-in GitHub Releases self-update (`SHA-256` verified).
 
 ---
 
@@ -206,16 +206,17 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 
 ## 8. Desktop Client (`client-desktop/`)
 
-- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.3.1`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
+- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.4.0`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
 - **Security & Storage ([browser_auth.cpp](client-desktop/src/core/browser_auth.cpp), [config_store.cpp](client-desktop/src/core/config_store.cpp)):**
   - RFC 8252 + OIDC + PKCE (`S256`) loopback listener on `127.0.0.1:0`, non-loopback servers require HTTPS (`isSecureServerUrl`), cryptographic RS256 `id_token` + JWKS verification (`exp`/`iat`/`iss`/`aud`/`nonce`), OS credential storage in **Windows Credential Manager** (`ComiRead/Client/<profile>`, falling back to `QSettings` `ComiRead/ComiReadClient` on non-Windows).
 - **Input Modes & Folder Conventions ([input_adapter.cpp](client-desktop/src/core/input_adapter.cpp)):**
   - File inputs: `.cbz`, `.zip`, `.epub`, `.pdf` (infers series name from archive filename if `--series` omitted).
   - Directory inputs (`--mode auto | cbz | images | kannimy`): `kannimy` requires `series.json` (`schema_version` starting with `kannimy-series/`) and reads `output/<chapter>/<variant>/translated/` (injecting optional `000_cover.*` + `ComicInfo.xml`); `images` packs either direct image files in a folder or 1 subfolder per chapter (`naturalCompare` sorting).
 - **CLI & GUI Features:**
-  - `comiread-cli.exe`: commands `auth (login|status|logout)`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config (set|show|clear)`; flags `--profile`, `--server`, `--library`, `--input`, `--out`, `--mode`, `--series`, `--chapter`, `--variant`, `--session`, `--chunk-mb`, `--overwrite`, `--wait-scan`, `--no-browser`, `--dry-run`, `--json`. `--help` documents `COMI_INGEST_KEY`, input modes, URL rules, and exit codes `0..5`; AI-agent & user reference lives in `client-desktop/README.md` (staged into `{app}\README.md`).
-  - `comiread-gui.exe` (`main_window.cpp`): login gate -> workspace stack, live `/api/ingest/libraries` dropdown, drag-and-drop queue, folder auto-watch (`5s` `m_watchDebounce`), system tray controller with real `forceQuit()`, dark `.qss`, embedded `app-icon.ico` + `VERSIONINFO`.
-  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.3.1.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall.
+  - `comiread-cli.exe`: commands `auth (login|status|logout)`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config (set|show|clear)`, `update` (`--check`, `--yes`, `--download-only`, `--to`, `--include-prerelease`, `--no-cache`, `--interactive`, `--close-gui`, `--keep-installer`, `--exit-code`); flags `--profile`, `--server`, `--library`, `--input`, `--out`, `--mode`, `--series`, `--chapter`, `--variant`, `--session`, `--chunk-mb`, `--overwrite`, `--wait-scan`, `--no-browser`, `--dry-run`, `--json`. `--help` documents `COMI_INGEST_KEY`, input modes, URL rules, update notes, and exit codes `0..5`/`10`; AI-agent & user reference lives in `client-desktop/README.md` (staged into `{app}\README.md`).
+  - `comiread-gui.exe` (`main_window.cpp`): login gate -> workspace stack, live `/api/ingest/libraries` dropdown, drag-and-drop queue, folder auto-watch (`5s` `m_watchDebounce`), system tray controller with real `forceQuit()`, bottom-right status-bar version label (`v<COMIREAD_CLIENT_VERSION>`) + manual update check + `24h` silent background check + pre-login/workspace update banners, dark `.qss`, embedded `app-icon.ico` + `VERSIONINFO`.
+  - Self-updater (`app_updater.cpp`): GitHub Releases API (`codevcn/comi-read`), `ETag` + TTL cache in INI `[updates]`, strict HTTPS host allowlist across manual redirects, mandatory `SHA-256` verification from `assets[].digest`, `installMode` (`installed | portable | dev`) & UAC elevation handling (`ShellExecuteExW("runas")`), and detached Inno Setup launcher (`/RELAUNCHGUI=1` for GUI).
+  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.4.0.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall, optional `/RELAUNCHGUI=1` post-upgrade relaunch.
 
 ---
 
@@ -241,7 +242,7 @@ npm run start-proxy      # proxies /api, /hubs, /oidc to http://localhost:5000
 
 # Windows desktop client build, ctest & packaging (PowerShell, repo root)
 .\scripts\package-client-win.ps1                    # outputs dist/comi-read-client/ (~83 MB)
-.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.3.1.exe
+.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.4.0.exe
 .\scripts\package-client-win.ps1 -SkipBuild -BuildInstaller
 
 # VPS deploy & rollback (PowerShell, repo root; PM2 app 'comi-read' + Nginx + Certbot)

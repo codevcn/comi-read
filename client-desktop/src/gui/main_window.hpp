@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <atomic>
 
+#include "core/app_updater.hpp"
 #include "core/models.hpp"
 
 class QCheckBox;
@@ -60,6 +61,10 @@ private slots:
     void clearCompleted();
     void retryFailed();
     void onWatchTriggered();
+    void checkForUpdatesManual();
+    void startUpdateInstall();
+    void cancelUpdateDownload();
+    void showUpdateDetails();
 
 private:
     void setupUi();
@@ -73,6 +78,16 @@ private:
     void runNextQueueItem();
     void appendLog(const QString& line);
     void setRowStatus(int row, const QString& text, int pct);
+    void startUpdateCheck(bool manual);
+    void updateUpdateUi();
+    QFrame* buildUpdateBanner(
+        QWidget* parent,
+        int fixedWidth,
+        QLabel*& outLabel,
+        QPushButton*& outDetailsBtn,
+        QPushButton*& outInstallBtn,
+        QProgressBar*& outProgress,
+        QPushButton*& outCancelBtn);
 
     ClientProfile m_profile;
     QList<QueueItem> m_queue;
@@ -81,6 +96,10 @@ private:
     bool m_authenticated = false;
     std::atomic_bool m_cancelFlag{false};
     std::atomic_bool m_loginCancelFlag{false};
+    std::atomic_bool m_updateCancelFlag{false};
+    bool m_checkingUpdate = false;
+    bool m_downloadingUpdate = false;
+    UpdateCheckResult m_latestUpdate;
 
     QStackedWidget* m_stack = nullptr;
     // Login Gate widgets
@@ -97,6 +116,24 @@ private:
     QPlainTextEdit* m_logView = nullptr;
     QLabel* m_serverBadge = nullptr;
     QLabel* m_userBadge = nullptr;
+    QPushButton* m_checkUpdateBtn = nullptr;
+    QPushButton* m_statusUpdateBadge = nullptr;
+
+    // Update banners (Login Gate & Workspace)
+    QFrame* m_loginUpdateBanner = nullptr;
+    QLabel* m_loginUpdateLabel = nullptr;
+    QPushButton* m_loginUpdateDetailsBtn = nullptr;
+    QPushButton* m_loginUpdateInstallBtn = nullptr;
+    QProgressBar* m_loginUpdateProgress = nullptr;
+    QPushButton* m_loginUpdateCancelBtn = nullptr;
+
+    QFrame* m_wsUpdateBanner = nullptr;
+    QLabel* m_wsUpdateLabel = nullptr;
+    QPushButton* m_wsUpdateDetailsBtn = nullptr;
+    QPushButton* m_wsUpdateInstallBtn = nullptr;
+    QProgressBar* m_wsUpdateProgress = nullptr;
+    QPushButton* m_wsUpdateCancelBtn = nullptr;
+
     TrayController* m_tray = nullptr;
     QFileSystemWatcher m_watcher;
     QTimer m_watchDebounce;

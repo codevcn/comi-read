@@ -11,6 +11,7 @@
 #include <bcrypt.h>
 #endif
 
+#include "core/app_updater.hpp"
 #include "core/browser_auth.hpp"
 #include "core/cbz_packer.hpp"
 #include "core/comic_info_builder.hpp"
@@ -215,6 +216,92 @@ private slots:
         BCryptCloseAlgorithmProvider(hAlg, 0);
     }
 #endif
+
+    void semVerParseAndCompare() {
+        const SemVer v032 = parseSemVer(QStringLiteral("v0.3.2"));
+        const SemVer v0310 = parseSemVer(QStringLiteral("0.3.10"));
+        const SemVer v040Beta1 = parseSemVer(QStringLiteral("0.4.0-beta.1"));
+        const SemVer v040Beta2 = parseSemVer(QStringLiteral("0.4.0-beta.2"));
+        const SemVer v040 = parseSemVer(QStringLiteral("0.4.0+build.12"));
+        QVERIFY(v032.valid && v0310.valid && v040Beta1.valid && v040Beta2.valid && v040.valid);
+        QCOMPARE(v032.toString(), QStringLiteral("0.3.2"));
+        QCOMPARE(v040.toString(), QStringLiteral("0.4.0"));
+        QVERIFY(compareSemVer(v032, v0310) < 0);
+        QVERIFY(compareSemVer(v0310, v040Beta1) < 0);
+        QVERIFY(compareSemVer(v040Beta1, v040Beta2) < 0);
+        QVERIFY(compareSemVer(v040Beta2, v040) < 0);
+        QVERIFY(!parseSemVer(QStringLiteral("not-a-version")).valid);
+    }
+
+    void updateDownloadUrlAllowlist() {
+        QVERIFY(isAllowedUpdateDownloadUrl(QStringLiteral("https://github.com/codevcn/comi-read/releases/download/v0.4.0/ComiRead-Setup-0.4.0.exe")));
+        QVERIFY(isAllowedUpdateDownloadUrl(QStringLiteral("https://release-assets.githubusercontent.com/abc/ComiRead-Setup-0.4.0.exe")));
+        QVERIFY(isAllowedUpdateDownloadUrl(QStringLiteral("https://objects.githubusercontent.com/abc/ComiRead-Setup-0.4.0.exe")));
+        QVERIFY(!isAllowedUpdateDownloadUrl(QStringLiteral("http://github.com/codevcn/comi-read/releases/download/v0.4.0/ComiRead-Setup-0.4.0.exe")));
+        QVERIFY(!isAllowedUpdateDownloadUrl(QStringLiteral("https://evil.example/ComiRead-Setup-0.4.0.exe")));
+    }
+
+    void githubReleaseParserRequiresValidDigest() {
+        const QString goodSha = QStringLiteral("70ccca9b984e6cb4d0e7840118ae329816e117b3de7b43e699392fbd49f34943");
+        const QJsonObject validRelease{
+            {QStringLiteral("tag_name"), QStringLiteral("v0.4.0")},
+            {QStringLiteral("name"), QStringLiteral("Comi Read Client v0.4.0")},
+            {QStringLiteral("html_url"), QStringLiteral("https://github.com/codevcn/comi-read/releases/tag/v0.4.0")},
+            {QStringLiteral("published_at"), QStringLiteral("2026-12-30T16:00:00Z")},
+            {QStringLiteral("prerelease"), false},
+            {QStringLiteral("draft"), false},
+            {QStringLiteral("assets"), QJsonArray{
+                QJsonObject{
+                    {QStringLiteral("name"), QStringLiteral("ComiRead-Setup-0.4.0.exe")},
+                    {QStringLiteral("browser_download_url"), QStringLiteral("https://github.com/codevcn/comi-read/releases/download/v0.4.0/ComiRead-Setup-0.4.0.exe")},
+                    {QStringLiteral("size"), 25915228},
+                    {QStringLiteral("digest"), QStringLiteral("sha256:") + goodSha},
+                }
+            }}
+        };
+        QString err;
+        const UpdateReleaseInfo info = parseGitHubReleaseJson(validRelease, true, &err);
+        QVERIFY2(info.valid, qPrintable(err));
+        QCOMPARE(info.version, QStringLiteral("0.4.0"));
+        QCOMPARE(info.asset.sha256, goodSha);
+
+        // Missing digest rejected when requireDigest = true
+        QJsonObject missingDigest = validRelease;
+        QJsonArray badAssets = missingDigest.value(QStringLiteral("assets")).toArray();
+        QJsonObject badAsset = badAssets[0].toObject();
+        badAsset.remove(QStringLiteral("digest"));
+        badAssets[0] = badAsset;
+        missingDigest.insert(QStringLiteral("assets"), badAssets);
+        QVERIFY(!parseGitHubReleaseJson(missingDigest, true, &err).valid);
+
+        // Prerelease selection & --to target lookup
+        QJsonObject preRelease = validRelease;
+        preRelease.insert(QStringLiteral("tag_name"), QStringLiteral("v0.5.0-beta.1"));
+        preRelease.insert(QStringLiteral("prerelease"), true);
+        const QJsonArray list{ preRelease, validRelease };
+        QCOMPARE(selectReleaseFromListJson(list, {}, false, true, &err).version, QStringLiteral("0.4.0"));
+        QCOMPARE(selectReleaseFromListJson(list, {}, true, true, &err).version, QStringLiteral("0.5.0-beta.1"));
+        QCOMPARE(selectReleaseFromListJson(list, QStringLiteral("v0.4.0"), false, true, &err).version, QStringLiteral("0.4.0"));
+        QVERIFY(!selectReleaseFromListJson(list, QStringLiteral("9.9.9"), false, true, &err).valid);
+    }
+
+    void installerArgsIncludeRelaunchAndDir() {
+        const QStringList guiArgs = AppUpdater::buildInstallerArgs(
+            QStringLiteral("D:/Programs/Comi Read"),
+            QStringLiteral("C:/Temp/update.log"),
+            true, false, true, true);
+        QVERIFY(guiArgs.contains(QStringLiteral("/SILENT")));
+        QVERIFY(guiArgs.contains(QStringLiteral("/RELAUNCHGUI=1")));
+        QVERIFY(guiArgs.contains(QStringLiteral("/CLOSEAPPLICATIONS")));
+        QVERIFY(guiArgs.contains(QStringLiteral("/FORCECLOSEAPPLICATIONS")));
+
+        const QStringList cliArgs = AppUpdater::buildInstallerArgs(
+            QStringLiteral("D:/Programs/Comi Read"),
+            QStringLiteral("C:/Temp/update.log"),
+            true, true, false, true);
+        QVERIFY(cliArgs.contains(QStringLiteral("/VERYSILENT")));
+        QVERIFY(!cliArgs.contains(QStringLiteral("/RELAUNCHGUI=1")));
+    }
 };
 
 QTEST_MAIN(TestComiCore)

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(comi_read_client VERSION 0.3.1 LANGUAGES C CXX)
+project(comi_read_client VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,11 @@ add_library(comi_ingest_core STATIC
     src/core/ingest_client.cpp
     src/core/browser_auth.hpp
     src/core/browser_auth.cpp
+    src/core/app_updater.hpp
+    src/core/app_updater.cpp
+)
+target_compile_definitions(comi_ingest_core PRIVATE
+    COMIREAD_UPDATE_REPO="codevcn/comi-read"
 )
 target_include_directories(comi_ingest_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src

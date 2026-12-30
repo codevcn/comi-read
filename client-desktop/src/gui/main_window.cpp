@@ -5,6 +5,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -24,6 +25,7 @@
 #include <QStyle>
 #include <QTableWidget>
 #include <QThread>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "core/browser_auth.hpp"
@@ -67,17 +69,24 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     verifySavedSession();
+
+    // Silent background update check (respects 24h cache)
+    QTimer::singleShot(1500, this, [this]() {
+        startUpdateCheck(false);
+    });
 }
 
 MainWindow::~MainWindow() {
     m_cancelFlag.store(true);
     m_loginCancelFlag.store(true);
+    m_updateCancelFlag.store(true);
 }
 
 void MainWindow::forceQuit() {
     m_forceQuit = true;
     m_cancelFlag.store(true);
     m_loginCancelFlag.store(true);
+    m_updateCancelFlag.store(true);
     if (m_tray) {
         m_tray->hide();
     }
@@ -90,7 +99,77 @@ void MainWindow::setupUi() {
     m_stack->addWidget(buildLoginPage());     // index 0
     m_stack->addWidget(buildWorkspacePage()); // index 1
     setCentralWidget(m_stack);
+
+    m_checkUpdateBtn = new QPushButton(QStringLiteral("Kiểm tra cập nhật"), this);
+    m_checkUpdateBtn->setObjectName(QStringLiteral("statusActionBtn"));
+    m_checkUpdateBtn->setFlat(true);
+    m_checkUpdateBtn->setCursor(Qt::PointingHandCursor);
+    connect(m_checkUpdateBtn, &QPushButton::clicked, this, &MainWindow::checkForUpdatesManual);
+    statusBar()->addPermanentWidget(m_checkUpdateBtn);
+
+    m_statusUpdateBadge = new QPushButton(QString(), this);
+    m_statusUpdateBadge->setObjectName(QStringLiteral("statusUpdateBadge"));
+    m_statusUpdateBadge->setFlat(true);
+    m_statusUpdateBadge->setCursor(Qt::PointingHandCursor);
+    m_statusUpdateBadge->setVisible(false);
+    connect(m_statusUpdateBadge, &QPushButton::clicked, this, &MainWindow::showUpdateDetails);
+    statusBar()->addPermanentWidget(m_statusUpdateBadge);
+
+    auto* versionLabel = new QLabel(QStringLiteral("v%1").arg(QApplication::applicationVersion()), this);
+    versionLabel->setObjectName(QStringLiteral("versionLabel"));
+    versionLabel->setToolTip(QStringLiteral("Phiên bản Comi Read Client đang chạy"));
+    statusBar()->addPermanentWidget(versionLabel);
     statusBar()->showMessage(QStringLiteral("Chưa đăng nhập"));
+}
+
+QFrame* MainWindow::buildUpdateBanner(
+    QWidget* parent,
+    int fixedWidth,
+    QLabel*& outLabel,
+    QPushButton*& outDetailsBtn,
+    QPushButton*& outInstallBtn,
+    QProgressBar*& outProgress,
+    QPushButton*& outCancelBtn) {
+    auto* banner = new QFrame(parent);
+    banner->setObjectName(QStringLiteral("updateBanner"));
+    if (fixedWidth > 0) {
+        banner->setFixedWidth(fixedWidth);
+    }
+    banner->setVisible(false);
+
+    auto* vLayout = new QVBoxLayout(banner);
+    vLayout->setContentsMargins(14, 10, 14, 10);
+    vLayout->setSpacing(8);
+
+    auto* topRow = new QHBoxLayout();
+    topRow->setSpacing(8);
+    outLabel = new QLabel(QString(), banner);
+    outLabel->setWordWrap(true);
+    outLabel->setStyleSheet(QStringLiteral("background: transparent; color: #efefef; font-weight: 500;"));
+    outDetailsBtn = new QPushButton(QStringLiteral("Chi tiết"), banner);
+    outInstallBtn = new QPushButton(QStringLiteral("Cập nhật ngay"), banner);
+    outInstallBtn->setObjectName(QStringLiteral("primaryButton"));
+    connect(outDetailsBtn, &QPushButton::clicked, this, &MainWindow::showUpdateDetails);
+    connect(outInstallBtn, &QPushButton::clicked, this, &MainWindow::startUpdateInstall);
+    topRow->addWidget(outLabel, 1);
+    topRow->addWidget(outDetailsBtn);
+    topRow->addWidget(outInstallBtn);
+    vLayout->addLayout(topRow);
+
+    auto* progressRow = new QHBoxLayout();
+    progressRow->setSpacing(8);
+    outProgress = new QProgressBar(banner);
+    outProgress->setRange(0, 100);
+    outProgress->setValue(0);
+    outProgress->setVisible(false);
+    outCancelBtn = new QPushButton(QStringLiteral("Hủy tải"), banner);
+    outCancelBtn->setVisible(false);
+    connect(outCancelBtn, &QPushButton::clicked, this, &MainWindow::cancelUpdateDownload);
+    progressRow->addWidget(outProgress, 1);
+    progressRow->addWidget(outCancelBtn);
+    vLayout->addLayout(progressRow);
+
+    return banner;
 }
 
 QWidget* MainWindow::buildLoginPage() {
@@ -155,6 +234,16 @@ QWidget* MainWindow::buildLoginPage() {
     layout->addWidget(m_loginStatusLabel);
 
     outer->addWidget(card);
+    m_loginUpdateBanner = buildUpdateBanner(
+        page,
+        440,
+        m_loginUpdateLabel,
+        m_loginUpdateDetailsBtn,
+        m_loginUpdateInstallBtn,
+        m_loginUpdateProgress,
+        m_loginUpdateCancelBtn);
+    outer->addSpacing(12);
+    outer->addWidget(m_loginUpdateBanner, 0, Qt::AlignHCenter);
     return page;
 }
 
@@ -197,6 +286,16 @@ QWidget* MainWindow::buildWorkspacePage() {
     hLayout->addWidget(settingsBtn);
     hLayout->addWidget(logoutBtn);
     root->addWidget(header);
+
+    m_wsUpdateBanner = buildUpdateBanner(
+        central,
+        0,
+        m_wsUpdateLabel,
+        m_wsUpdateDetailsBtn,
+        m_wsUpdateInstallBtn,
+        m_wsUpdateProgress,
+        m_wsUpdateCancelBtn);
+    root->addWidget(m_wsUpdateBanner);
 
     // Body
     auto* body = new QWidget(central);
@@ -768,6 +867,259 @@ void MainWindow::runNextQueueItem() {
                 m_uploading = false;
                 statusBar()->showMessage(QStringLiteral("Đã dừng hàng đợi."));
             }
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void MainWindow::checkForUpdatesManual() {
+    startUpdateCheck(true);
+}
+
+void MainWindow::startUpdateCheck(bool manual) {
+    if (m_checkingUpdate || m_downloadingUpdate) return;
+    m_checkingUpdate = true;
+    if (m_checkUpdateBtn) {
+        m_checkUpdateBtn->setEnabled(false);
+        m_checkUpdateBtn->setText(QStringLiteral("Đang kiểm tra..."));
+    }
+    if (manual) {
+        statusBar()->showMessage(QStringLiteral("Đang kiểm tra bản cập nhật mới từ GitHub..."));
+    }
+
+    const QString curVersion = QApplication::applicationVersion();
+    QThread* worker = QThread::create([this, manual, curVersion]() {
+        UpdateCheckOptions opts;
+        opts.currentVersion = curVersion;
+        opts.noCache = manual;
+        opts.cacheTtlSec = 86400; // 24h for silent background check
+        const UpdateCheckResult res = AppUpdater::checkForUpdate(opts);
+
+        QMetaObject::invokeMethod(this, [this, manual, res]() {
+            m_checkingUpdate = false;
+            if (m_checkUpdateBtn) {
+                m_checkUpdateBtn->setEnabled(true);
+                m_checkUpdateBtn->setText(QStringLiteral("Kiểm tra cập nhật"));
+            }
+
+            if (!res.ok) {
+                if (manual) {
+                    statusBar()->showMessage(QStringLiteral("Không kiểm tra được bản cập nhật."));
+                    QMessageBox::warning(
+                        this,
+                        QStringLiteral("Kiểm tra cập nhật"),
+                        QStringLiteral("%1\n\nBạn có thể kiểm tra thủ công tại:\nhttps://github.com/%2/releases")
+                            .arg(res.errorMessage, AppUpdater::defaultRepo()));
+                }
+                return;
+            }
+
+            m_latestUpdate = res;
+            updateUpdateUi();
+
+            if (res.updateAvailable) {
+                statusBar()->showMessage(
+                    QStringLiteral("Phát hiện bản cập nhật mới: v%1").arg(res.release.version));
+            } else if (manual) {
+                statusBar()->showMessage(
+                    QStringLiteral("Bạn đang dùng phiên bản mới nhất (v%1).").arg(res.currentVersion));
+            }
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void MainWindow::updateUpdateUi() {
+    const bool hasUpdate = m_latestUpdate.ok && m_latestUpdate.updateAvailable && m_latestUpdate.release.valid;
+    const bool showBanner = hasUpdate || m_downloadingUpdate;
+    const QString sizeMb = QString::number(
+        static_cast<double>(m_latestUpdate.release.asset.sizeBytes) / (1024.0 * 1024.0), 'f', 1);
+    const QString text = hasUpdate
+        ? QStringLiteral("Có bản mới v%1 (%2 MB)").arg(m_latestUpdate.release.version, sizeMb)
+        : QString();
+
+    if (m_statusUpdateBadge) {
+        m_statusUpdateBadge->setVisible(hasUpdate);
+        if (hasUpdate) {
+            m_statusUpdateBadge->setText(QStringLiteral("• Có v%1").arg(m_latestUpdate.release.version));
+            m_statusUpdateBadge->setToolTip(QStringLiteral("Nhấn để xem chi tiết và cập nhật"));
+        }
+    }
+
+    auto syncBanner = [&](QFrame* banner, QLabel* label, QPushButton* detailsBtn, QPushButton* installBtn, QProgressBar* progress, QPushButton* cancelBtn) {
+        if (!banner) return;
+        banner->setVisible(showBanner);
+        if (label && !m_downloadingUpdate) label->setText(text);
+        if (detailsBtn) detailsBtn->setVisible(hasUpdate && !m_downloadingUpdate);
+        if (installBtn) {
+            installBtn->setVisible(hasUpdate);
+            installBtn->setEnabled(!m_downloadingUpdate);
+            installBtn->setText(m_downloadingUpdate ? QStringLiteral("Đang tải...") : QStringLiteral("Cập nhật ngay"));
+        }
+        if (progress) progress->setVisible(m_downloadingUpdate);
+        if (cancelBtn) cancelBtn->setVisible(m_downloadingUpdate);
+    };
+
+    syncBanner(
+        m_loginUpdateBanner,
+        m_loginUpdateLabel,
+        m_loginUpdateDetailsBtn,
+        m_loginUpdateInstallBtn,
+        m_loginUpdateProgress,
+        m_loginUpdateCancelBtn);
+    syncBanner(
+        m_wsUpdateBanner,
+        m_wsUpdateLabel,
+        m_wsUpdateDetailsBtn,
+        m_wsUpdateInstallBtn,
+        m_wsUpdateProgress,
+        m_wsUpdateCancelBtn);
+}
+
+void MainWindow::showUpdateDetails() {
+    if (!m_latestUpdate.ok || !m_latestUpdate.updateAvailable || !m_latestUpdate.release.valid) {
+        checkForUpdatesManual();
+        return;
+    }
+
+    const UpdateReleaseInfo& rel = m_latestUpdate.release;
+    const QString sizeMb = QString::number(
+        static_cast<double>(rel.asset.sizeBytes) / (1024.0 * 1024.0), 'f', 2);
+    const QString shortSha = rel.asset.sha256.left(16) + QStringLiteral("...");
+    const QString notes = rel.body.trimmed().isEmpty()
+        ? QStringLiteral("(Không có ghi chú phát hành)")
+        : rel.body.left(900);
+
+    QMessageBox box(this);
+    box.setWindowTitle(QStringLiteral("Cập nhật Comi Read Client"));
+    box.setIcon(QMessageBox::Information);
+    box.setText(QStringLiteral("Phiên bản mới: v%1 (hiện tại: v%2)").arg(rel.version, m_latestUpdate.currentVersion));
+    box.setInformativeText(
+        QStringLiteral("Tệp cài: %1 (%2 MB)\nSHA-256: %3\nChế độ cài: %4\n\n%5")
+            .arg(rel.asset.name, sizeMb, shortSha, m_latestUpdate.env.installMode, notes));
+
+    QPushButton* updateBtn = box.addButton(QStringLiteral("Cập nhật ngay"), QMessageBox::AcceptRole);
+    QPushButton* openWebBtn = box.addButton(QStringLiteral("Mở GitHub Releases"), QMessageBox::ActionRole);
+    box.addButton(QStringLiteral("Để sau"), QMessageBox::RejectRole);
+    box.exec();
+
+    if (box.clickedButton() == updateBtn) {
+        startUpdateInstall();
+    } else if (box.clickedButton() == openWebBtn && !rel.releaseUrl.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(rel.releaseUrl));
+    }
+}
+
+void MainWindow::cancelUpdateDownload() {
+    m_updateCancelFlag.store(true);
+    statusBar()->showMessage(QStringLiteral("Đang hủy tải bản cập nhật..."));
+}
+
+void MainWindow::startUpdateInstall() {
+    if (m_downloadingUpdate) return;
+    if (!m_latestUpdate.ok || !m_latestUpdate.updateAvailable || !m_latestUpdate.release.valid) {
+        checkForUpdatesManual();
+        return;
+    }
+
+    if (m_uploading) {
+        const auto ans = QMessageBox::question(
+            this,
+            QStringLiteral("Đang có tác vụ upload"),
+            QStringLiteral("Quá trình cập nhật sẽ đóng ứng dụng và dừng các tác vụ upload đang chạy. Bạn vẫn muốn tiếp tục?"),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+        if (ans != QMessageBox::Yes) return;
+    }
+
+    const UpdateReleaseInfo rel = m_latestUpdate.release;
+    const InstallEnvInfo env = AppUpdater::detectInstallEnv();
+    m_latestUpdate.env = env;
+
+    m_downloadingUpdate = true;
+    m_updateCancelFlag.store(false);
+    if (m_checkUpdateBtn) m_checkUpdateBtn->setEnabled(false);
+    updateUpdateUi();
+    if (m_loginUpdateProgress) m_loginUpdateProgress->setValue(0);
+    if (m_wsUpdateProgress) m_wsUpdateProgress->setValue(0);
+    if (m_loginUpdateLabel) m_loginUpdateLabel->setText(QStringLiteral("Đang tải v%1...").arg(rel.version));
+    if (m_wsUpdateLabel) m_wsUpdateLabel->setText(QStringLiteral("Đang tải v%1...").arg(rel.version));
+    statusBar()->showMessage(QStringLiteral("Đang tải bộ cài v%1...").arg(rel.version));
+
+    QThread* worker = QThread::create([this, rel, env]() {
+        const QString dlDir = AppUpdater::defaultDownloadDir();
+        const UpdateDownloadResult dl = AppUpdater::downloadAndVerify(
+            rel,
+            dlDir,
+            [this, rel](qint64 received, qint64 total) {
+                const int pct = total > 0 ? static_cast<int>((received * 100) / total) : 0;
+                const QString mbRecv = QString::number(static_cast<double>(received) / (1024.0 * 1024.0), 'f', 1);
+                const QString mbTot = QString::number(static_cast<double>(total) / (1024.0 * 1024.0), 'f', 1);
+                QMetaObject::invokeMethod(this, [this, pct, mbRecv, mbTot, rel]() {
+                    if (m_loginUpdateProgress) m_loginUpdateProgress->setValue(pct);
+                    if (m_wsUpdateProgress) m_wsUpdateProgress->setValue(pct);
+                    const QString txt = (pct >= 100)
+                        ? QStringLiteral("Đang xác minh SHA-256 cho v%1...").arg(rel.version)
+                        : QStringLiteral("Đang tải v%1 (%2 / %3 MB)...").arg(rel.version, mbRecv, mbTot);
+                    if (m_loginUpdateLabel) m_loginUpdateLabel->setText(txt);
+                    if (m_wsUpdateLabel) m_wsUpdateLabel->setText(txt);
+                }, Qt::QueuedConnection);
+            },
+            [this]() { return m_updateCancelFlag.load(); });
+
+        if (dl.ok) {
+            AppUpdater::cleanupOldInstallers(dlDir, rel.asset.name);
+        }
+
+        QMetaObject::invokeMethod(this, [this, rel, env, dl]() {
+            m_downloadingUpdate = false;
+            if (m_checkUpdateBtn) m_checkUpdateBtn->setEnabled(true);
+            updateUpdateUi();
+
+            if (dl.cancelled) {
+                statusBar()->showMessage(QStringLiteral("Đã hủy tải bản cập nhật."));
+                return;
+            }
+            if (!dl.ok) {
+                statusBar()->showMessage(QStringLiteral("Tải bản cập nhật thất bại."));
+                QMessageBox::warning(
+                    this,
+                    QStringLiteral("Cập nhật thất bại"),
+                    QStringLiteral("%1\n\nBạn có thể tải thủ công tại:\n%2").arg(dl.errorMessage, rel.releaseUrl));
+                return;
+            }
+
+            if (env.installMode != QLatin1String("installed")) {
+                statusBar()->showMessage(QStringLiteral("Đã tải xong bộ cài v%1.").arg(rel.version));
+                QMessageBox::information(
+                    this,
+                    QStringLiteral("Đã tải bộ cài v%1").arg(rel.version),
+                    QStringLiteral("Bản đang chạy thuộc chế độ '%1' nên không tự cài đè.\n\nĐã tải và xác minh SHA-256 tại:\n%2")
+                        .arg(env.installMode, QDir::toNativeSeparators(dl.filePath)));
+                return;
+            }
+
+            const QStringList args = AppUpdater::buildInstallerArgs(
+                env.appDir,
+                AppUpdater::updateLogPath(),
+                /*silent=*/true,
+                /*verySilent=*/false,
+                /*relaunchGui=*/true,
+                /*closeApps=*/true);
+            QString launchErr;
+            if (!AppUpdater::launchInstallerDetached(dl.filePath, args, env.needsElevation, nullptr, &launchErr)) {
+                statusBar()->showMessage(QStringLiteral("Không khởi chạy được bộ cài cập nhật."));
+                QMessageBox::warning(
+                    this,
+                    QStringLiteral("Cập nhật thất bại"),
+                    QStringLiteral("%1\n\nBạn có thể chạy thủ công:\n%2").arg(launchErr, QDir::toNativeSeparators(dl.filePath)));
+                return;
+            }
+
+            // Must forceQuit (not close) so tray doesn't keep executable/DLL locks alive
+            forceQuit();
         }, Qt::QueuedConnection);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);

@@ -129,6 +129,53 @@ QStatusBar {
     border-top: 1px solid rgba(239, 239, 239, 0.125);
 }
 
+QStatusBar::item {
+    border: none;
+}
+
+QPushButton#statusActionBtn {
+    color: #8b95a5;
+    background: transparent;
+    border: none;
+    font-size: 12px;
+    padding: 0 8px;
+    font-weight: 500;
+}
+
+QPushButton#statusActionBtn:hover {
+    color: #4ac694;
+}
+
+QPushButton#statusActionBtn:disabled {
+    color: #5c6370;
+}
+
+QPushButton#statusUpdateBadge {
+    color: #4ac694;
+    background: transparent;
+    border: none;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0 6px;
+}
+
+QPushButton#statusUpdateBadge:hover {
+    color: #6ad7aa;
+}
+
+QFrame#updateBanner {
+    background-color: #192622;
+    border: 1px solid rgba(74, 198, 148, 0.45);
+    border-radius: 10px;
+}
+
+QLabel#versionLabel {
+    color: #8b95a5;
+    background: transparent;
+    font-size: 12px;
+    padding: 0 10px 0 6px;
+}
+
 QMenu {
     background-color: #202122;
     color: #efefef;

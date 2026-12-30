@@ -8,6 +8,14 @@
 #include <QJsonObject>
 #include <QTextStream>
 
+#ifdef _WIN32
+#include <io.h>
+#include <stdio.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "core/app_updater.hpp"
 #include "core/browser_auth.hpp"
 #include "core/cbz_packer.hpp"
 #include "core/config_store.hpp"
@@ -59,12 +67,30 @@ QString buildHelpText(const QCommandLineParser& parser) {
         "  - Full agent & workflow guide: README.md in the install directory.\n"
         "\nExit Codes:\n"
         "  0  Success\n"
-        "  1  Runtime, network, packing, server 5xx, or scan failure\n"
+        "  1  Runtime, network, packing, server 5xx, update failure, or scan failure\n"
         "  2  Invalid arguments, URL policy violation, or unsupported/missing input\n"
         "  3  Authentication or permission error (not logged in, 401, 403)\n"
         "  4  Upload rejected or conflict (400, 409, 413, 422, 503, 507, maxFileBytes)\n"
         "  5  Duplicate SHA-256 already on server (ok: true, duplicate: true in --json)\n"
+        "  10 Update available (only for 'update --check --exit-code')\n"
+        "\nUpdate Notes:\n"
+        "  - 'update' checks GitHub Releases (codevcn/comi-read) and verifies SHA-256\n"
+        "    from assets[].digest. It does not require --server or login.\n"
+        "  - Non-interactive installs require --yes; pass --close-gui if GUI is open.\n"
+        "  - Note: -v/--version prints CLI version; use --to <ver> to select a release.\n"
     );
+}
+
+bool isStdinInteractive() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(fileno(stdin)) != 0;
+#endif
+}
+
+QString formatSizeMb(qint64 bytes) {
+    return QString::number(static_cast<double>(bytes) / (1024.0 * 1024.0), 'f', 2) + QStringLiteral(" MB");
 }
 
 int emitError(const QString& msg, int exitCode, bool jsonMode) {
@@ -96,7 +122,7 @@ int main(int argc, char* argv[]) {
     parser.addOption(versionOpt);
 
     parser.addPositionalArgument(QStringLiteral("command"),
-        QStringLiteral("Command: auth | capabilities | libraries | pack | upload | resume | config"));
+        QStringLiteral("Command: auth | capabilities | libraries | pack | upload | resume | config | update"));
     parser.addPositionalArgument(QStringLiteral("action"),
         QStringLiteral("Sub-action (auth: login | status | logout; config: set | show | clear)"),
         QStringLiteral("[action]"));
@@ -115,13 +141,25 @@ int main(int argc, char* argv[]) {
     QCommandLineOption overwriteOpt(QStringLiteral("overwrite"), QStringLiteral("Overwrite existing chapter file if SHA-256 differs"));
     QCommandLineOption waitScanOpt(QStringLiteral("wait-scan"), QStringLiteral("Wait until server scan job finishes"));
     QCommandLineOption noBrowserOpt(QStringLiteral("no-browser"), QStringLiteral("Do not auto-open the web browser (print URL instead)"));
-    QCommandLineOption dryRunOpt(QStringLiteral("dry-run"), QStringLiteral("Inspect and plan without uploading"));
+    QCommandLineOption dryRunOpt(QStringLiteral("dry-run"), QStringLiteral("Inspect and plan without uploading/downloading"));
     QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("Emit machine-readable JSON on stdout"));
+    QCommandLineOption checkOpt(QStringLiteral("check"), QStringLiteral("Check for the latest release without downloading (update)"));
+    QCommandLineOption yesOpt(QStringList{QStringLiteral("y"), QStringLiteral("yes")}, QStringLiteral("Skip confirmation prompt (update)"));
+    QCommandLineOption downloadOnlyOpt(QStringLiteral("download-only"), QStringLiteral("Download and verify installer without running it (update)"));
+    QCommandLineOption toVersionOpt(QStringLiteral("to"), QStringLiteral("Target version/tag to install, e.g. 0.3.2 or v0.3.2 (update)"), QStringLiteral("ver"));
+    QCommandLineOption includePreOpt(QStringLiteral("include-prerelease"), QStringLiteral("Include prerelease versions when checking updates"));
+    QCommandLineOption noCacheOpt(QStringLiteral("no-cache"), QStringLiteral("Bypass local update check cache and ETag"));
+    QCommandLineOption interactiveOpt(QStringLiteral("interactive"), QStringLiteral("Show installer wizard UI instead of silent upgrade (update)"));
+    QCommandLineOption closeGuiOpt(QStringLiteral("close-gui"), QStringLiteral("Allow closing running comiread-gui.exe during update"));
+    QCommandLineOption keepInstallerOpt(QStringLiteral("keep-installer"), QStringLiteral("Keep previously downloaded setup executables in cache"));
+    QCommandLineOption exitCodeOpt(QStringLiteral("exit-code"), QStringLiteral("Return exit code 10 when an update is available (update --check)"));
 
     parser.addOptions({
         profileOpt, serverOpt, libraryOpt, inputOpt, outOpt, modeOpt,
         seriesOpt, chapterOpt, variantOpt, sessionOpt, chunkMbOpt,
-        overwriteOpt, waitScanOpt, noBrowserOpt, dryRunOpt, jsonOpt
+        overwriteOpt, waitScanOpt, noBrowserOpt, dryRunOpt, jsonOpt,
+        checkOpt, yesOpt, downloadOnlyOpt, toVersionOpt, includePreOpt,
+        noCacheOpt, interactiveOpt, closeGuiOpt, keepInstallerOpt, exitCodeOpt
     });
 
     if (!parser.parse(app.arguments())) {
@@ -162,6 +200,199 @@ int main(int argc, char* argv[]) {
         if (!upd.expiresAtUtc.isEmpty()) profile.expiresAtUtc = upd.expiresAtUtc;
         ConfigStore::save(profile);
     };
+
+    if (cmd == QLatin1String("update")) {
+        const bool checkOnly = parser.isSet(checkOpt);
+        const bool downloadOnly = parser.isSet(downloadOnlyOpt);
+        const bool dryRun = parser.isSet(dryRunOpt);
+        const bool interactiveWizard = parser.isSet(interactiveOpt);
+        const bool assumeYes = parser.isSet(yesOpt);
+        const bool closeGui = parser.isSet(closeGuiOpt);
+        const bool keepInstaller = parser.isSet(keepInstallerOpt);
+        const bool useExitCode = parser.isSet(exitCodeOpt);
+
+        UpdateCheckOptions uOpts;
+        uOpts.currentVersion = QCoreApplication::applicationVersion();
+        uOpts.targetVersion = parser.value(toVersionOpt).trimmed();
+        uOpts.includePrerelease = parser.isSet(includePreOpt);
+        uOpts.noCache = parser.isSet(noCacheOpt);
+        uOpts.cacheTtlSec = 21600; // 6h
+
+        const UpdateCheckResult check = AppUpdater::checkForUpdate(uOpts);
+        if (!check.ok) {
+            return emitError(check.errorMessage, check.exitCode != 0 ? check.exitCode : 1, jsonMode);
+        }
+
+        const QString dlDir = parser.value(outOpt).trimmed().isEmpty()
+            ? AppUpdater::defaultDownloadDir()
+            : QDir::cleanPath(parser.value(outOpt).trimmed());
+        const QString logFile = AppUpdater::updateLogPath();
+        const QStringList instArgs = AppUpdater::buildInstallerArgs(
+            check.env.appDir,
+            logFile,
+            /*silent=*/!interactiveWizard,
+            /*verySilent=*/!interactiveWizard && !check.env.needsElevation,
+            /*relaunchGui=*/false,
+            /*closeApps=*/true);
+
+        if (checkOnly) {
+            if (jsonMode) {
+                writeJson(check.toJson());
+            } else {
+                writeOut(QStringLiteral("Current version: %1 (%2, %3)").arg(check.currentVersion, check.env.installMode, check.env.appDir));
+                writeOut(QStringLiteral("Latest version : %1 (%2)%3")
+                    .arg(check.release.version, check.release.tagName, check.cached ? QStringLiteral(" [cached]") : QString()));
+                if (check.updateAvailable) {
+                    writeOut(QStringLiteral("Update available: %1 (%2) -> %3")
+                        .arg(check.release.asset.name, formatSizeMb(check.release.asset.sizeBytes), check.release.releaseUrl));
+                    if (check.env.guiRunning) {
+                        writeErr(QStringLiteral("Note: comiread-gui.exe is currently running (pass --close-gui when updating)."));
+                    }
+                    if (check.env.installMode != QLatin1String("installed")) {
+                        writeErr(QStringLiteral("Note: install mode is '%1'; automatic in-place upgrade is disabled (use --download-only).").arg(check.env.installMode));
+                    } else {
+                        writeOut(QStringLiteral("Run: comiread-cli update"));
+                    }
+                } else {
+                    writeOut(QStringLiteral("You are up to date."));
+                }
+            }
+            return (useExitCode && check.updateAvailable) ? 10 : 0;
+        }
+
+        if (dryRun) {
+            QJsonObject plan = check.toJson();
+            plan.insert(QStringLiteral("dryRun"), true);
+            plan.insert(QStringLiteral("downloadDir"), dlDir);
+            plan.insert(QStringLiteral("logFile"), logFile);
+            plan.insert(QStringLiteral("installerArgs"), QJsonArray::fromStringList(instArgs));
+            if (jsonMode) {
+                writeJson(plan);
+            } else {
+                writeOut(QString::fromUtf8(QJsonDocument(plan).toJson(QJsonDocument::Indented)));
+            }
+            return 0;
+        }
+
+        if (!check.updateAvailable && uOpts.targetVersion.isEmpty()) {
+            if (jsonMode) {
+                QJsonObject obj = check.toJson();
+                obj.insert(QStringLiteral("status"), QStringLiteral("up_to_date"));
+                writeJson(obj);
+            } else {
+                writeOut(QStringLiteral("Already up to date (v%1).").arg(check.currentVersion));
+            }
+            return 0;
+        }
+
+        if (!downloadOnly && check.env.installMode != QLatin1String("installed")) {
+            return emitError(
+                QStringLiteral("Automatic in-place update is supported only for Inno Setup installs (detected '%1' at %2). Use --check or --download-only instead.")
+                    .arg(check.env.installMode, check.env.appDir),
+                2,
+                jsonMode);
+        }
+
+        if (!downloadOnly && check.env.guiRunning && !closeGui) {
+            if (assumeYes || !isStdinInteractive()) {
+                return emitError(
+                    QStringLiteral("comiread-gui.exe is currently running. Close it first or re-run with --close-gui."),
+                    2,
+                    jsonMode);
+            }
+        }
+
+        if (!downloadOnly && !assumeYes) {
+            if (!isStdinInteractive()) {
+                return emitError(
+                    QStringLiteral("Non-interactive session requires --yes to install updates (or use --check / --download-only)."),
+                    2,
+                    jsonMode);
+            }
+            QTextStream promptOut(stderr);
+            promptOut << QStringLiteral("Update Comi Read Client from v%1 to v%2 (%3)%4? [y/N]: ")
+                .arg(check.currentVersion,
+                     check.release.version,
+                     formatSizeMb(check.release.asset.sizeBytes),
+                     check.env.guiRunning ? QStringLiteral(" (will close running GUI)") : QString())
+                << Qt::flush;
+            QTextStream promptIn(stdin);
+            const QString answer = promptIn.readLine().trimmed().toLower();
+            if (answer != QLatin1String("y") && answer != QLatin1String("yes")) {
+                if (jsonMode) {
+                    writeJson({
+                        {QStringLiteral("ok"), true},
+                        {QStringLiteral("status"), QStringLiteral("cancelled")},
+                        {QStringLiteral("currentVersion"), check.currentVersion},
+                        {QStringLiteral("latestVersion"), check.release.version},
+                    });
+                } else {
+                    writeOut(QStringLiteral("Update cancelled."));
+                }
+                return 0;
+            }
+        }
+
+        int lastReportedPct = -10;
+        const UpdateDownloadResult dl = AppUpdater::downloadAndVerify(
+            check.release,
+            dlDir,
+            [&](qint64 received, qint64 total) {
+                if (total <= 0) return;
+                const int pct = static_cast<int>((received * 100) / total);
+                if (pct >= lastReportedPct + 10 || pct == 100) {
+                    lastReportedPct = pct;
+                    writeErr(QStringLiteral("[downloading] %1% (%2 / %3)")
+                        .arg(pct).arg(formatSizeMb(received), formatSizeMb(total)));
+                }
+            });
+
+        if (!dl.ok) {
+            return emitError(dl.errorMessage, dl.exitCode != 0 ? dl.exitCode : 1, jsonMode);
+        }
+
+        if (!keepInstaller) {
+            AppUpdater::cleanupOldInstallers(dlDir, check.release.asset.name);
+        }
+
+        if (downloadOnly) {
+            if (jsonMode) {
+                QJsonObject obj = check.toJson();
+                obj.insert(QStringLiteral("status"), QStringLiteral("downloaded"));
+                obj.insert(QStringLiteral("installerPath"), dl.filePath);
+                obj.insert(QStringLiteral("reusedCache"), dl.reusedCache);
+                obj.insert(QStringLiteral("bytesDownloaded"), dl.bytesDownloaded);
+                writeJson(obj);
+            } else {
+                writeOut(QStringLiteral("Downloaded & verified SHA-256%1: %2")
+                    .arg(dl.reusedCache ? QStringLiteral(" (cached)") : QString(), dl.filePath));
+            }
+            return 0;
+        }
+
+        qint64 installerPid = 0;
+        QString launchErr;
+        if (!AppUpdater::launchInstallerDetached(dl.filePath, instArgs, check.env.needsElevation, &installerPid, &launchErr)) {
+            return emitError(launchErr, 1, jsonMode);
+        }
+
+        if (jsonMode) {
+            QJsonObject obj = check.toJson();
+            obj.insert(QStringLiteral("status"), QStringLiteral("updating"));
+            obj.insert(QStringLiteral("fromVersion"), check.currentVersion);
+            obj.insert(QStringLiteral("toVersion"), check.release.version);
+            obj.insert(QStringLiteral("installerPath"), dl.filePath);
+            obj.insert(QStringLiteral("installerPid"), installerPid);
+            obj.insert(QStringLiteral("logFile"), logFile);
+            obj.insert(QStringLiteral("reusedCache"), dl.reusedCache);
+            writeJson(obj);
+        } else {
+            writeOut(QStringLiteral("Launched updater for v%1 -> v%2 (PID=%3). Exiting now to release file locks.")
+                .arg(check.currentVersion, check.release.version).arg(installerPid));
+            writeOut(QStringLiteral("Log: %1").arg(logFile));
+        }
+        return 0;
+    }
 
     if (cmd == QLatin1String("auth")) {
         const QString action = args.size() > 1 ? args[1].trimmed().toLower() : QStringLiteral("status");

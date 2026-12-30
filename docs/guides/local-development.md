@@ -52,14 +52,14 @@ From the repository root in PowerShell:
 # Build + ctest + windeployqt6 portable folder -> dist/comi-read-client/
 .\scripts\package-client-win.ps1
 
-# Also compile single Inno Setup 6 installer -> dist/installer/ComiRead-Setup-0.3.1.exe
+# Also compile single Inno Setup 6 installer -> dist/installer/ComiRead-Setup-0.4.0.exe
 .\scripts\package-client-win.ps1 -BuildInstaller
 
 # Recompile installer from an existing dist/comi-read-client/ bundle (no MSYS2 rebuild)
 .\scripts\package-client-win.ps1 -SkipBuild -BuildInstaller
 ```
 
-This script reads the unified SemVer (`0.3.1`) from `client-desktop/CMakeLists.txt`, configures and builds the `ucrt64-release` preset (embedding `app-icon.ico` and PE `VERSIONINFO` into both `comiread-cli.exe` and `comiread-gui.exe`), runs `ctest`, deploys Qt/MinGW runtime DLLs with `windeployqt6`, copies `app-icon.ico`, `client-desktop/README.md`, and licenses to `dist/comi-read-client/`, and with `-BuildInstaller` invokes Inno Setup 6 (`ISCC.exe`) on `scripts/installer/comi-read.iss` to produce `dist/installer/ComiRead-Setup-0.3.1.exe` (with SHA-256 checksum).
+This script reads the unified SemVer (`0.4.0`) from `client-desktop/CMakeLists.txt`, configures and builds the `ucrt64-release` preset (embedding `app-icon.ico` and PE `VERSIONINFO` into both `comiread-cli.exe` and `comiread-gui.exe`), runs `ctest`, deploys Qt/MinGW runtime DLLs with `windeployqt6`, copies `app-icon.ico`, `client-desktop/README.md`, and licenses to `dist/comi-read-client/`, and with `-BuildInstaller` invokes Inno Setup 6 (`ISCC.exe`) on `scripts/installer/comi-read.iss` to produce `dist/installer/ComiRead-Setup-0.4.0.exe` (with SHA-256 checksum).
 
 - Optional Inno Setup 6 prerequisite (only for `-BuildInstaller`): auto-detected on `PATH`, `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`, or `Program Files`, or passed via `-InnoCompiler <path>`.
 

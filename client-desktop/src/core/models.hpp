@@ -101,6 +101,13 @@ struct ClientProfile {
     bool watchEnabled = false;
 };
 
+struct UpdateCacheData {
+    qint64 lastCheckedAt = 0; // Unix epoch seconds
+    QString etag;
+    QString cachedJson;
+    bool includePrerelease = false;
+};
+
 struct WhoAmIInfo {
     bool authenticated = false;
     QString authType;

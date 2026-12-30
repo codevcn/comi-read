@@ -25,6 +25,8 @@ public:
     static QString credentialTargetName(const QString& profileName);
     static QString credentialStoreName();
     static bool isUsingOsCredentialStore();
+    static UpdateCacheData loadUpdateCache();
+    static void saveUpdateCache(const UpdateCacheData& data);
 };
 
 } // namespace comiread
