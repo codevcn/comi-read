@@ -28,7 +28,7 @@ SettingsDialog::SettingsDialog(const ClientProfile& profile, QWidget* parent)
     form->setSpacing(10);
 
     m_serverEdit = new QLineEdit(profile.serverUrl, this);
-    m_serverEdit->setPlaceholderText(QStringLiteral("https://comiread.codevcn.site"));
+    m_serverEdit->setPlaceholderText(QStringLiteral("https://comiread.yangyry.site"));
     form->addRow(QStringLiteral("Server URL:"), m_serverEdit);
 
     auto* accountLabel = new QLabel(

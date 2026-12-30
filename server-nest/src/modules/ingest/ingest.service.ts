@@ -153,7 +153,7 @@ export class IngestService {
   async listLibraries(principal?: AuthenticatedPrincipal) {
     let whereClause: Record<string, any> = {};
     if (principal && !principal.isAdmin) {
-      const ids = await this.accessControl.getAccessibleLibraryIds(principal.userId, false);
+      const ids = await this.accessControl.getUploadableLibraryIds(principal.userId, false);
       if (ids.length === 0) return [];
       whereClause = { id: In(ids) };
     }
@@ -188,7 +188,7 @@ export class IngestService {
       throw new BadRequestException('Valid libraryId is required');
     }
     if (principal && !principal.isAdmin) {
-      const allowed = await this.accessControl.hasAccessToLibrary(principal.userId, libraryId, false);
+      const allowed = await this.accessControl.canUploadToLibrary(principal.userId, libraryId, false);
       if (!allowed) {
         throw new ForbiddenException('You do not have access to upload to this library');
       }

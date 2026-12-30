@@ -98,6 +98,9 @@ export class Library {
   @JoinColumn({ name: 'ownerUserId' })
   ownerUser: AppUser | null;
 
+  @Column({ type: 'boolean', default: false })
+  isShared: boolean;
+
   @Column({ type: 'integer', nullable: true })
   coverImageFileId: number | null;
 

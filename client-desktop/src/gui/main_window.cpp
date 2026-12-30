@@ -131,8 +131,8 @@ QWidget* MainWindow::buildLoginPage() {
     auto* urlLabel = new QLabel(QStringLiteral("Server URL:"), card);
     layout->addWidget(urlLabel);
 
-    m_loginServerEdit = new QLineEdit(m_profile.serverUrl.isEmpty() ? QStringLiteral("https://comiread.codevcn.site") : m_profile.serverUrl, card);
-    m_loginServerEdit->setPlaceholderText(QStringLiteral("https://comiread.codevcn.site"));
+    m_loginServerEdit = new QLineEdit(m_profile.serverUrl.isEmpty() ? QStringLiteral("https://comiread.yangyry.site") : m_profile.serverUrl, card);
+    m_loginServerEdit->setPlaceholderText(QStringLiteral("https://comiread.yangyry.site"));
     layout->addWidget(m_loginServerEdit);
 
     m_loginBtn = new QPushButton(QStringLiteral("Đăng nhập qua trình duyệt"), card);

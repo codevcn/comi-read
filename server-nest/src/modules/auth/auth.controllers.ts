@@ -24,6 +24,7 @@ import { AgeRating, AuthKeyProvider, LibraryType } from '../../common/enums';
 import { AppUser, KoboDeviceProfile, KoboSyncPoint, ServerSetting } from '../../infrastructure/database/entities';
 import { ServerSettingKey } from '../../common/enums';
 import {
+  AccessControlService,
   AuthenticatedRequest,
   DisallowRoles,
   Public,
@@ -322,6 +323,7 @@ export class AccountController {
 export class UsersController {
   constructor(
     private readonly authService: AuthService,
+    private readonly accessControl: AccessControlService,
     @InjectRepository(AppUser) private readonly userRepo: Repository<AppUser>,
     @InjectRepository(KoboSyncPoint) private readonly koboSyncRepo: Repository<KoboSyncPoint>,
     @InjectRepository(KoboDeviceProfile) private readonly koboProfileRepo: Repository<KoboDeviceProfile>,
@@ -362,9 +364,7 @@ export class UsersController {
     @Req() req: AuthenticatedRequest,
     @Query('libraryId', ParseIntPipe) libraryId: number,
   ) {
-    if (req.user!.isAdmin) return true;
-    const user = await this.authService.loadFullUser(req.user!.userId);
-    return (user.libraries ?? []).some((l) => l.id === libraryId);
+    return this.accessControl.hasAccessToLibrary(req.user!.userId, libraryId, req.user!.isAdmin);
   }
 
   @Get('has-profile-shared')

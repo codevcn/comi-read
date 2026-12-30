@@ -5,6 +5,7 @@ Master navigation for **Comi Read**. Current source-of-truth documents are separ
 ## Living Documentation (Current Source of Truth)
 
 - **Overview & Quick Start:** [../README.md](../README.md)
+- **Product Vision & Direction:** [VISION.md](./VISION.md)
 - **Single-File AI Context:** [../PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)
 - **Design System (UI SSOT):** [../DESIGN.md](../DESIGN.md)
 - **Roadmap & Backlog:** [roadmap.md](./roadmap.md)

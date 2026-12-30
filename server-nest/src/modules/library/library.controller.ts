@@ -79,6 +79,7 @@ export class LibraryController {
       id: lib.id,
       name: lib.name,
       ownerUserId: lib.ownerUserId ?? null,
+      isShared: Boolean(lib.isShared),
       lastScanned: lib.lastScanned,
       type: lib.type,
       coverImage: lib.coverImageFileId ? `library-${lib.id}` : null,
@@ -350,6 +351,9 @@ export class LibraryController {
 
     const isAdmin = req.user!.isAdmin;
     const ownerUserId = isAdmin ? null : req.user!.userId;
+    if (Boolean(body.isShared) && !isAdmin) {
+      throw new ForbiddenException('Only Admin can mark a system library as shared');
+    }
 
     // Duplicate check scoped per owner (system vs personal)
     const scopedLibs = isAdmin
@@ -386,6 +390,7 @@ export class LibraryController {
       this.libraryRepo.create({
         name,
         ownerUserId,
+        isShared: isAdmin ? Boolean(body.isShared ?? false) : false,
         type: this.toIntEnum(body.type, LibraryType.Manga) as LibraryType,
         folderWatchMode: this.toIntEnum(body.folderWatchMode, defaultWatch) as FolderWatchMode,
         includeInDashboard: Boolean(body.includeInDashboard ?? true),
@@ -479,6 +484,13 @@ export class LibraryController {
       'removePrefixForSortName', 'inheritWebLinksFromFirstChapter',
     ] as const) {
       if (body[key] !== undefined) (lib as any)[key] = Boolean(body[key]);
+    }
+    if (body.isShared !== undefined) {
+      const nextShared = Boolean(body.isShared);
+      if (nextShared && (!req.user!.isAdmin || lib.ownerUserId !== null)) {
+        throw new ForbiddenException('Only system libraries managed by an Admin can be shared');
+      }
+      lib.isShared = req.user!.isAdmin && lib.ownerUserId === null ? nextShared : false;
     }
     if (typeof body.defaultLanguage === 'string') lib.defaultLanguage = body.defaultLanguage;
     if (body.metadataProvider !== undefined) lib.metadataProvider = this.toIntEnum(body.metadataProvider, lib.metadataProvider) as MetadataProvider;

@@ -22,6 +22,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { MessageFactory, PolicyConstants } from '../../common/constants';
 import { AppUser } from '../database/entities';
+import { RoleHierarchyService } from '../../modules/auth/role-hierarchy.service';
 
 const RECORD_SEPARATOR = '\x1e';
 const PING_INTERVAL_MS = 15_000;
@@ -75,6 +76,7 @@ export class SignalRService implements OnModuleDestroy {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly jwtService: JwtService,
     @InjectRepository(AppUser) private readonly userRepo: Repository<AppUser>,
+    private readonly roleHierarchy: RoleHierarchyService,
   ) {}
 
   setAccessChecker(checker: AccessChecker): void {
@@ -117,9 +119,10 @@ export class SignalRService implements OnModuleDestroy {
         relations: { userRoles: { role: true } },
       });
       if (!user) return null;
-      const roles = (user.userRoles ?? []).map((ur) => ur.role?.name).filter(Boolean) as string[];
-      const isAdmin = roles.includes(PolicyConstants.AdminRole);
-      if (!isAdmin && !roles.includes(PolicyConstants.LoginRole)) return null;
+      const directRoles = (user.userRoles ?? []).map((ur) => ur.role?.name).filter(Boolean) as string[];
+      const effectiveRoles = await this.roleHierarchy.expandRoles(directRoles);
+      const isAdmin = effectiveRoles.includes(PolicyConstants.AdminRole);
+      if (!isAdmin && !effectiveRoles.includes(PolicyConstants.LoginRole)) return null;
 
       return { userId: user.id, username: user.userName, isAdmin };
     } catch {

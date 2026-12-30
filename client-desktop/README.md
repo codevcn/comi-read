@@ -1,6 +1,6 @@
 # Comi Read Desktop Client (`comiread-cli` & `comiread-gui`)
 
-> **Version:** `0.3.0` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
+> **Version:** `0.3.1` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
 > **Audience:** Human users **and** AI coding agents. Read this file once to operate `comiread-cli.exe` reliably without guessing flags, exit codes, or JSON contracts.
 
 ---
@@ -15,7 +15,7 @@ Keep all files in this directory together — **do not** move `comiread-cli.exe`
 - `LICENSE-comi-read.txt`, `LICENSE-miniz.txt` — Legal notices (GPL-3.0 / vendored `miniz` MIT).
 
 **PATH & terminal restart:**
-- If installed via `ComiRead-Setup-0.3.0.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
+- If installed via `ComiRead-Setup-0.3.1.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
 - Processes started *before* installation keep their previous `PATH` snapshot and must be restarted to resolve `comiread-cli` without a full path.
 - Default per-user install location: `%LOCALAPPDATA%\Programs\Comi Read`.
 
@@ -104,7 +104,7 @@ Syntax: `comiread-cli <command> [action] [options]`
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `-h`, `--help` | — | Show full CLI help (options, env var, formats, exit codes) |
-| `-v`, `--version` | — | Print `comiread-cli 0.3.0` |
+| `-v`, `--version` | — | Print `comiread-cli 0.3.1` |
 | `--profile <name>` | `default` | Profile name for config & Credential Manager key |
 | `--server <url>` | profile | Comi Read server URL (`https://` required outside loopback) |
 | `--library <id>` | profile | Target Library ID (from `comiread-cli libraries`) |

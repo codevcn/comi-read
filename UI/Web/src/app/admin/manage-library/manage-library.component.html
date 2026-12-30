@@ -63,6 +63,19 @@
           </ng-template>
         </ngx-datatable-column>
 
+        <ngx-datatable-column [sortable]="false" [draggable]="false" [resizeable]="false">
+          <ng-template ngx-datatable-header-template>{{t('scope-header')}}</ng-template>
+          <ng-template let-library="row" ngx-datatable-cell-template>
+            @if (library.ownerUserId != null) {
+              <app-tag-badge color="default">{{t('scope-personal')}}</app-tag-badge>
+            } @else if (library.isShared) {
+              <app-tag-badge color="primary" fillStyle="filled">{{t('scope-community')}}</app-tag-badge>
+            } @else {
+              <app-tag-badge color="secondary">{{t('scope-system')}}</app-tag-badge>
+            }
+          </ng-template>
+        </ngx-datatable-column>
+
         <ngx-datatable-column prop="type" [sortable]="false" [draggable]="false" [resizeable]="false">
           <ng-template ngx-datatable-header-template>{{t('type-title')}}</ng-template>
           <ng-template let-library="row" ngx-datatable-cell-template>
@@ -139,6 +152,19 @@
             <div class="col-6">
               <div class="text-muted small">{{t('shared-folders-title')}}</div>
               <div>{{library.folders.length}}</div>
+            </div>
+
+            <div class="col-12">
+              <div class="text-muted small">{{t('scope-header')}}</div>
+              <div>
+                @if (library.ownerUserId != null) {
+                  <app-tag-badge color="default">{{t('scope-personal')}}</app-tag-badge>
+                } @else if (library.isShared) {
+                  <app-tag-badge color="primary" fillStyle="filled">{{t('scope-community')}}</app-tag-badge>
+                } @else {
+                  <app-tag-badge color="secondary">{{t('scope-system')}}</app-tag-badge>
+                }
+              </div>
             </div>
 
             <div class="col-12">

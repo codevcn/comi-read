@@ -4,7 +4,7 @@ import {NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
 import {distinctUntilChanged, filter, map, tap} from 'rxjs/operators';
 import {UtilityService} from '../../../shared/_services/utility.service';
 import {Library, LibraryType} from '../../../_models/library/library';
-import {AccountService} from '../../../_services/account.service';
+import {AccountService, Role} from '../../../_services/account.service';
 import {ActionFactoryService} from '../../../_services/action-factory.service';
 import {NavService} from '../../../_services/nav.service';
 import {takeUntilDestroyed, toObservable} from "@angular/core/rxjs-interop";
@@ -57,8 +57,16 @@ export class SideNavComponent {
   protected readonly breakpointService = inject(BreakpointService);
 
 
+  private readonly canManageLibraryAction = (action: ActionItem<Library>, entity: Library | null | undefined, user: { id: number; roles: string[] }) => {
+    if (!action.requiredRoles.includes(Role.Library)) {
+      return true;
+    }
+    if (user.roles.includes(Role.Admin)) return true;
+    return entity?.ownerUserId != null && entity.ownerUserId === user.id;
+  };
+
   cachedData: SideNavStream[] | null = null;
-  actions: ActionItem<Library>[] = this.actionFactoryService.getLibraryActions();
+  actions: ActionItem<Library>[] = this.actionFactoryService.getLibraryActions(this.canManageLibraryAction);
   homeActions: ActionItem<{}>[] = this.actionFactoryService.getSideNavHomeActions();
   readingListActions: ActionItem<{}>[] = this.actionFactoryService.getSideNavReadingListActions();
 

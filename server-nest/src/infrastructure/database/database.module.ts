@@ -5,6 +5,7 @@ import { APP_CONFIG, AppConfig, ensureRuntimeDirectories } from '../../config/ap
 import { ALL_ENTITIES } from './entities';
 import { InitialSchema1700000000001 } from './migrations/1700000000001-InitialSchema';
 import { RoleHierarchyAndLibraryOwner1700000000002 } from './migrations/1700000000002-RoleHierarchyAndLibraryOwner';
+import { LibraryIsShared1700000000003 } from './migrations/1700000000003-LibraryIsShared';
 import { SeedService } from './seed.service';
 
 @Injectable()
@@ -41,7 +42,7 @@ class SqlitePragmaInitializer implements OnModuleInit {
           type: 'better-sqlite3' as const,
           database: config.dbPath,
           entities: ALL_ENTITIES,
-          migrations: [InitialSchema1700000000001, RoleHierarchyAndLibraryOwner1700000000002],
+          migrations: [InitialSchema1700000000001, RoleHierarchyAndLibraryOwner1700000000002, LibraryIsShared1700000000003],
           migrationsRun: true,
           migrationsTransactionMode: 'each' as const,
           synchronize: false,

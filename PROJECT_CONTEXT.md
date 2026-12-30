@@ -7,7 +7,7 @@
 
 ## 1. Project Identity & Origin
 
-- **Product:** **Comi Read** (`comi-read`) — self-hosted digital manga, comic, light novel, EPUB, PDF, and image-gallery platform.
+- **Product:** **Comi Read** (`comi-read`) — self-hosted **hybrid reading community & publishing destination** (shared community libraries + isolated personal libraries, with `comiread-cli` + `/api/ingest/*` as the flagship channel for translation workflows like `kannimy` and AI agent tools; see [docs/VISION.md](docs/VISION.md)).
 - **License:** **GNU GPL-3.0** ([LICENSE](LICENSE), `GPL-3.0-only` in [server-nest/package.json](server-nest/package.json)). Vendored `miniz` under `client-desktop/third_party/miniz/` is **MIT**.
 - **Upstream Baseline:** Ported from **Kavita v0.9.2.2** (`commit 7acdd6beb24dac96c775f9f88b48868234e19efe`, ref `v0.9.2-5-g7acdd6beb`).
   - `server-nest/` replaces the ASP.NET Core / C# Kavita backend with a standalone **Node.js `>=22` / NestJS 11 / TypeScript 5.8** server requiring **zero .NET runtime**.
@@ -15,7 +15,7 @@
 - **Stack Summary:**
   - **Backend (`server-nest/`):** NestJS 11 (`@nestjs/platform-express` / Express 5), TypeORM `0.3.25`, `better-sqlite3` `12` (WAL), custom `ws` SignalR JSON v1 gateway, `@nestjs/schedule` cron, `chokidar` folder watcher, `sharp`/`yauzl`/`node-unrar-js`/`tar`/`pdf-lib`/`fast-xml-parser`/`archiver`.
   - **Web UI (`UI/Web/`):** Angular `22.1` **zoneless** SPA (`provideZonelessChangeDetection()`), standalone components, signals, Bootstrap `5.3.8`, `@ng-bootstrap/ng-bootstrap` `21`, `@jsverse/transloco` (`43` locales), `@microsoft/signalr` `10`, `ngx-extended-pdf-viewer`, `echarts`.
-  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.3.0`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.3.0.exe`).
+  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.3.1`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.3.1.exe`).
 
 ---
 
@@ -40,14 +40,14 @@ comi-read/
 │   ├── src/common/       # `constants.ts`, `enums.ts`, `exceptions.ts`, `pagination.ts`, `password-hasher.ts`, `path-safety.ts`
 │   ├── src/config/       # `app-config.ts` (`AppConfig`, `loadAppConfig`, `ensureRuntimeDirectories`)
 │   ├── src/infrastructure/
-│   │   ├── database/     # `database.module.ts`, `data-source.ts`, `seed.service.ts`, `entities/` (69 entities), `migrations/` (2)
+│   │   ├── database/     # `database.module.ts`, `data-source.ts`, `seed.service.ts`, `entities/` (69 entities), `migrations/` (3)
 │   │   ├── media/        # `archive.service.ts`, `image.service.ts`
 │   │   ├── queue/        # `job-queue.service.ts` (SQLite durable queue)
 │   │   ├── realtime/     # `signalr.service.ts` (ASP.NET Core SignalR JSON v1 over WS + SSE)
 │   │   └── storage/      # `storage.service.ts`
 │   ├── src/modules/      # `admin/`, `auth/`, `catalog/`, `health/`, `ingest/`, `integrations/`, `library/`, `reader/`, `scanner/`, `scheduler/`
 │   ├── src/scripts/      # `migrate-from-kavita.ts` (read-only SQLite migrator with SHA-256 verification)
-│   └── test/             # `unit/core.spec.ts`, `contract/manifest-audit.spec.ts`, `e2e/{comi-read,ingest,rbac-registration-upload}.e2e.spec.ts`
+│   └── test/             # `unit/core.spec.ts`, `contract/manifest-audit.spec.ts`, `e2e/{comi-read,community-libraries,ingest,rbac-registration-upload}.e2e.spec.ts`
 ├── UI/Web/               # Angular 22 SPA (`src/main.ts`, `src/app/app-routing.module.ts`, `proxy.conf.json`)
 ├── client-desktop/       # C++20 Qt 6 + vendored `miniz` (`CMakeLists.txt`, `CMakePresets.json`, `src/{core,cli,gui}/`, `tests/test_core.cpp`)
 ├── brand-kit/            # Mascot Manga master PNG/SVG/fav/ICO artifacts (`brand-kit.json`, `logos/`, `favicons/`, `installer/`)
@@ -139,7 +139,8 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 - **SQLite Pragmas & Migration Config:** `synchronize: false`, `migrationsRun: true`, `migrationsTransactionMode: 'each'`, `foreign_keys = ON`, `busy_timeout = 5000`, `journal_mode = WAL`, `synchronous = NORMAL`.
 - **Migrations:**
   1. `1700000000001-InitialSchema.ts` — baseline Kavita-compatible SQLite schema (preserving ASP.NET Identity PBKDF2 v2/v3 compatibility).
-  2. `1700000000002-RoleHierarchyAndLibraryOwner.ts` — creates `RoleInclusions` DAG table (`CHECK (parentRoleId <> childRoleId)`, `ON DELETE CASCADE`), adds `Library.ownerUserId` (with `transaction = false` to toggle `PRAGMA foreign_keys = OFF` during SQLite table rebuild), and creates separate unique indexes `IX_Library_System_Name` and `IX_Library_Owner_Name`. *(Note: keep `data-source.ts` synced if running CLI migrations directly; currently `DatabaseModule` registers both migrations while `data-source.ts` lists `InitialSchema1700000000001`.)*
+  2. `1700000000002-RoleHierarchyAndLibraryOwner.ts` — creates `RoleInclusions` DAG table (`CHECK (parentRoleId <> childRoleId)`, `ON DELETE CASCADE`), adds `Library.ownerUserId` (with `transaction = false` to toggle `PRAGMA foreign_keys = OFF` during SQLite table rebuild), and creates separate unique indexes `IX_Library_System_Name` and `IX_Library_Owner_Name`.
+  3. `1700000000003-LibraryIsShared.ts` — adds `Library.isShared` (`boolean NOT NULL DEFAULT 0`) + partial index `IX_Library_Shared` (`WHERE "ownerUserId" IS NULL AND "isShared" = 1`). All 3 migrations are registered in both `database.module.ts` and `data-source.ts`.
 - **CRITICAL TypeORM + `better-sqlite3` `jsonTransformer` Quirk:** Entities storing JSON arrays (e.g. `AppUserReadingProfile.seriesIds`, `libraryIds`, `deviceIds`) with `jsonTransformer([])` can have a 1-element array `[1]` mutated into scalar `1` on the object returned by `repo.save()`, even though SQLite writes `"[1]"`. Always reload after `.save()` (see `saveAndReload()` in [reading-profile.controller.ts](server-nest/src/modules/reader/reading-profile.controller.ts)) and normalize arrays defensively in `toDto()`.
 
 ### Domain Rules & Behavioral Invariants
@@ -153,8 +154,11 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 2. **Self-Registration & Removed Invite Flow:**
    - First-user setup or public self-registration (`POST /api/Account/register`, rate-limited `20 / 15m` per IP) depends on `AllowPublicRegistration` (`GET /api/Settings/registration-status` -> `{ enabled }`). New self-registered users get `User`. Password lockouts after `5` failed attempts (`10m`).
    - Legacy invite/confirm endpoints (`Account/invite`, `invite-url`, `resend-confirmation-email`, `confirm-email`) and UI views were **permanently removed** and return `404`.
-3. **System vs. Personal Libraries (`LibraryController`, `AccessControlService`):**
-   - `Admin` creates system libraries (`ownerUserId = NULL`). Non-admins with `Library` role create personal libraries (`ownerUserId = userId`), capped at **`MAX_PERSONAL_LIBRARIES_PER_USER = 5`**, stored strictly under `<librariesRoot>/users/<userId>/<slug>`, and ACL-isolated.
+3. **System, Community & Personal Libraries (`LibraryController`, `AccessControlService`):**
+   - `Admin` creates system libraries (`ownerUserId = NULL`) and can opt-in `isShared = true` for read-only Community Libraries visible to all users (filtered by `ageRestriction`). `copy-settings-from` never copies `isShared`.
+   - Non-admins with `Library` role create personal libraries (`ownerUserId = userId`, `isShared = false`), capped at **`MAX_PERSONAL_LIBRARIES_PER_USER = 5`**, stored strictly under `<librariesRoot>/users/<userId>/<slug>`, and ACL-isolated.
+   - `AccessControlService` separates Read (`getAccessibleLibraryIds`: explicit `AppUserLibrary` grants ∪ owned ∪ shared community), Upload (`getUploadableLibraryIds` / `canUploadToLibrary` for `/api/ingest/*`: explicit grants ∪ owned, excluding `isShared`-only), and Manage (`canManageLibrary`: Admin or owner).
+   - `GET /api/Users/has-library-access` delegates to `AccessControlService.hasAccessToLibrary()`, and `GET /api/Stream/sidenav` projects accessible libraries as virtual `SideNavStreamType.Library` entries (`id: -lib.id`).
    - Saving a library in the UI modal **automatically creates missing folders on disk** (within path containment rules).
 4. **Parser, Scanner & Folder Watcher (`KavitaParser`, `ScannerService`, `FolderWatchService`):**
    - Supports 6 library types (`Manga`, `Comic`, `ComicVine`, `Image`, `Book`, `LightNovel`), multilingual volume markers (incl. Thai, Russian, Japanese, Korean), decimal/range/special numbers, and `ComicInfo.xml` precedence.
@@ -202,7 +206,7 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 
 ## 8. Desktop Client (`client-desktop/`)
 
-- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.3.0`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
+- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.3.1`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
 - **Security & Storage ([browser_auth.cpp](client-desktop/src/core/browser_auth.cpp), [config_store.cpp](client-desktop/src/core/config_store.cpp)):**
   - RFC 8252 + OIDC + PKCE (`S256`) loopback listener on `127.0.0.1:0`, non-loopback servers require HTTPS (`isSecureServerUrl`), cryptographic RS256 `id_token` + JWKS verification (`exp`/`iat`/`iss`/`aud`/`nonce`), OS credential storage in **Windows Credential Manager** (`ComiRead/Client/<profile>`, falling back to `QSettings` `ComiRead/ComiReadClient` on non-Windows).
 - **Input Modes & Folder Conventions ([input_adapter.cpp](client-desktop/src/core/input_adapter.cpp)):**
@@ -211,7 +215,7 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 - **CLI & GUI Features:**
   - `comiread-cli.exe`: commands `auth (login|status|logout)`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config (set|show|clear)`; flags `--profile`, `--server`, `--library`, `--input`, `--out`, `--mode`, `--series`, `--chapter`, `--variant`, `--session`, `--chunk-mb`, `--overwrite`, `--wait-scan`, `--no-browser`, `--dry-run`, `--json`. `--help` documents `COMI_INGEST_KEY`, input modes, URL rules, and exit codes `0..5`; AI-agent & user reference lives in `client-desktop/README.md` (staged into `{app}\README.md`).
   - `comiread-gui.exe` (`main_window.cpp`): login gate -> workspace stack, live `/api/ingest/libraries` dropdown, drag-and-drop queue, folder auto-watch (`5s` `m_watchDebounce`), system tray controller with real `forceQuit()`, dark `.qss`, embedded `app-icon.ico` + `VERSIONINFO`.
-  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.3.0.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall.
+  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.3.1.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall.
 
 ---
 
@@ -237,7 +241,7 @@ npm run start-proxy      # proxies /api, /hubs, /oidc to http://localhost:5000
 
 # Windows desktop client build, ctest & packaging (PowerShell, repo root)
 .\scripts\package-client-win.ps1                    # outputs dist/comi-read-client/ (~83 MB)
-.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.3.0.exe
+.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.3.1.exe
 .\scripts\package-client-win.ps1 -SkipBuild -BuildInstaller
 
 # VPS deploy & rollback (PowerShell, repo root; PM2 app 'comi-read' + Nginx + Certbot)
@@ -262,12 +266,16 @@ npm run migrate:kavita -- --source ./kavita-copy.db --target ./config/comi-read.
   - **ADR-0003:** In-process `ingest` module (VPS RAM efficiency) + decoupled C++20 Qt 6 + vendored `miniz` desktop core/CLI/GUI.
   - **ADR-0004:** RFC 8252 browser login + OIDC (`id_token` RS256) + PKCE (`S256`) + Windows Credential Manager (`ComiRead/Client/<profile>`).
   - **ADR-0005:** DB-backed `RoleInclusions` DAG, `Assign` anti-escalation, public registration, invite removal, isolated multi-tenant personal libraries (`max 5`).
-- **Active Backlog ([docs/roadmap.md](docs/roadmap.md)):**
-  - `CR-02` Live `.NET` differential parity check · `CR-03` Docker container build & runtime smoke test · `CR-04` Medium-scale load benchmark (20k pages) · `CR-05` Optional external SaaS/IdP verification · `CR-06` `brand-kit/brand-guide.pdf` visual doc alignment · `CR-07` Review Vietnamese `Giới thiệu Kavita` vs. literal `About Kavita` label · `CR-08` Optimize `comiread-cli.exe` & `comiread-gui.exe` · `CR-09` Establish standardized testing system across backend, UI, and C++ core · `CR-10` Optimize backend `ScannerService`.
+- **Active Backlog ([docs/roadmap.md](docs/roadmap.md), aligned with [docs/VISION.md](docs/VISION.md)):**
+  - *Phase 1 (Community & VPS):* `CR-12` Per-user storage/file quotas + disk alerts · `CR-13` Public landing page `/` (content stays behind auth + `noindex`).
+  - *Phase 2 (Publishing & CLI):* `CR-14` Personal → Community promotion & trusted uploader grants · `CR-08` Optimize `comiread-cli.exe` & `comiread-gui.exe` · `CR-15` Lightweight Web Upload UI.
+  - *Phase 3 (Hardening):* `CR-09` Standardized test suite · `CR-10` Optimize `ScannerService` · `CR-04` Load benchmark (20k pages) · `CR-03` Docker smoke test · `CR-06` `brand-kit/brand-guide.pdf` alignment · `CR-07` `Giới thiệu Kavita` vs. `About Kavita` label.
+  - *Parked:* `CR-02` Live `.NET` differential parity (Kavita v0.9.2.2 frozen as baseline) · `CR-05` Optional external SaaS/IdP verification.
 
 ---
 
 ## Further Reading (Read On-Demand Only)
 
+- Product vision & roadmap: [docs/VISION.md](docs/VISION.md) · [docs/roadmap.md](docs/roadmap.md)
 - Feature specs: [docs/features/auth-rbac-registration.md](docs/features/auth-rbac-registration.md) · [libraries-scanner-reader.md](docs/features/libraries-scanner-reader.md) · [ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) · [branding-and-attribution.md](docs/features/branding-and-attribution.md)
 - Detailed architecture, UI tokens, ops & history: [docs/README.md](docs/README.md) · [docs/specs/architecture.md](docs/specs/architecture.md) · [docs/specs/external-services.md](docs/specs/external-services.md) · [DESIGN.md](DESIGN.md) · [docs/guides/local-development.md](docs/guides/local-development.md) · [docs/guides/deployment-and-ops.md](docs/guides/deployment-and-ops.md) · [CHANGELOG.md](CHANGELOG.md)

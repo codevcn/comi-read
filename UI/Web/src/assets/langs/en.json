@@ -1934,6 +1934,8 @@
         "docker-guide-link": "Docker guide"
     },
     "library-settings-modal": {
+        "is-shared-label": "Share with community",
+        "is-shared-tooltip": "Automatically grant read-only access to all existing and newly registered accounts (still filtered by age restriction). Does not grant upload or edit rights.",
         "close": "{{common.close}}",
         "edit-title": "Edit {{name}}",
         "add-title": "Add Library",
@@ -2290,6 +2292,10 @@
         "save": "{{common.save}}"
     },
     "manage-library": {
+        "scope-header": "Access",
+        "scope-community": "Community",
+        "scope-system": "Private",
+        "scope-personal": "Personal",
         "title": "{{common.libraries}}",
         "add-library": "Add Library",
         "no-data": "There are no libraries. Try creating one.",

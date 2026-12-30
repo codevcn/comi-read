@@ -11,7 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { Headers, PolicyConstants } from '../../common/constants';
 import { AgeRating } from '../../common/enums';
@@ -68,22 +68,48 @@ export class AccessControlService {
     private readonly roleHierarchy: RoleHierarchyService,
   ) {}
 
-  async getAccessibleLibraryIds(userId: number, isAdmin?: boolean): Promise<number[]> {
+  private async getBaseLibraryAccessContext(userId: number, isAdmin?: boolean) {
     if (isAdmin) {
       const libs = await this.libraryRepo.find({ select: { id: true } });
-      return libs.map((l) => l.id);
+      return { allIds: libs.map((l) => l.id), user: null };
     }
     const user = await this.userRepo.findOne({
       where: { id: userId },
       relations: { libraries: true, userRoles: { role: true } },
     });
-    if (!user) return [];
+    if (!user) return { allIds: [] as number[], user: null };
     const directRoles = (user.userRoles ?? []).map((ur) => ur.role?.name).filter(Boolean) as string[];
     const effectiveRoles = await this.roleHierarchy.expandRoles(directRoles);
     if (effectiveRoles.includes(PolicyConstants.AdminRole)) {
       const libs = await this.libraryRepo.find({ select: { id: true } });
-      return libs.map((l) => l.id);
+      return { allIds: libs.map((l) => l.id), user: null };
     }
+    return { allIds: null, user };
+  }
+
+  async getAccessibleLibraryIds(userId: number, isAdmin?: boolean): Promise<number[]> {
+    const { allIds, user } = await this.getBaseLibraryAccessContext(userId, isAdmin);
+    if (allIds !== null) return allIds;
+    if (!user) return [];
+    const [owned, shared] = await Promise.all([
+      this.libraryRepo.find({ where: { ownerUserId: userId }, select: { id: true } }),
+      this.libraryRepo.find({ where: { ownerUserId: IsNull(), isShared: true }, select: { id: true } }),
+    ]);
+    const idSet = new Set<number>();
+    for (const l of user.libraries ?? []) idSet.add(l.id);
+    for (const l of owned) idSet.add(l.id);
+    for (const l of shared) idSet.add(l.id);
+    return [...idSet];
+  }
+
+  /**
+   * Libraries a user may upload/ingest into: explicit AppUserLibrary grants + owned personal libraries.
+   * Excludes read-only Community Libraries (`isShared = true`) unless explicitly granted.
+   */
+  async getUploadableLibraryIds(userId: number, isAdmin?: boolean): Promise<number[]> {
+    const { allIds, user } = await this.getBaseLibraryAccessContext(userId, isAdmin);
+    if (allIds !== null) return allIds;
+    if (!user) return [];
     const owned = await this.libraryRepo.find({
       where: { ownerUserId: userId },
       select: { id: true },
@@ -92,6 +118,11 @@ export class AccessControlService {
     for (const l of user.libraries ?? []) idSet.add(l.id);
     for (const l of owned) idSet.add(l.id);
     return [...idSet];
+  }
+
+  async canUploadToLibrary(userId: number, libraryId: number, isAdmin?: boolean): Promise<boolean> {
+    const ids = await this.getUploadableLibraryIds(userId, isAdmin);
+    return ids.includes(libraryId);
   }
 
   async hasAccessToLibrary(userId: number, libraryId: number, isAdmin?: boolean): Promise<boolean> {

@@ -44,6 +44,8 @@ import {editModal} from "../../_models/modal/modal-options";
 import {ModalService} from "../../_services/modal.service";
 import {ConfirmService} from "../../shared/confirm.service";
 import {LibraryService} from "../../_services/library.service";
+import {AccountService} from "../../_services/account.service";
+import {TagBadgeComponent} from "../../shared/tag-badge/tag-badge.component";
 import {EVENTS, Message, MessageHubService} from "../../_services/message-hub.service";
 import {Library} from "../../_models/library/library";
 import {ScanSeriesEvent} from "../../_models/events/scan-series-event";
@@ -66,11 +68,12 @@ import {Tracker} from "../../shared/utils/Tracker";
   imports: [RouterLink, NgbTooltip, LibraryTypePipe, SentenceCasePipe, TranslocoModule, DefaultDatePipe,
     LoadingComponent, CardActionablesComponent, NgTemplateOutlet,
     ResponsiveTableComponent, DatatableComponent, DataTableColumnHeaderDirective, DataTableColumnDirective,
-    DataTableColumnCellDirective, TimeDifferencePipe, FormField, DashboardEmptyStateComponent]
+    DataTableColumnCellDirective, TimeDifferencePipe, FormField, DashboardEmptyStateComponent, TagBadgeComponent]
 })
 export class ManageLibraryComponent implements OnInit {
 
   private readonly libraryService = inject(LibraryService);
+  private readonly accountService = inject(AccountService);
   private readonly modalService = inject(ModalService);
   private readonly toastr = inject(ToastrService);
   private readonly confirmService = inject(ConfirmService);
@@ -108,7 +111,7 @@ export class ManageLibraryComponent implements OnInit {
   libraryTracker = Tracker.IdTracker<Library>();
 
   trackByLibrary: TrackByFunction<Library> = (_, lib) =>
-    `${lib.name}_${lib.type}_${lib.folders.length}_${lib.lastScanned}`;
+    `${lib.name}_${lib.type}_${lib.folders.length}_${lib.lastScanned}_${lib.isShared ?? false}_${lib.ownerUserId ?? ''}`;
 
   @HostListener('document:keydown.shift', ['$event'])
   handleKeypress(_: Event) {
@@ -162,7 +165,10 @@ export class ManageLibraryComponent implements OnInit {
 
   getLibraries() {
     this.libraryService.getLibraries().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(libraries => {
-      this.libraries.set(libraries);
+      const isAdmin = this.accountService.hasAdminRole();
+      const userId = this.accountService.userId();
+      const visible = isAdmin ? libraries : libraries.filter(l => l.ownerUserId === userId);
+      this.libraries.set(visible);
       this.libraryTracker.setData(this.libraries(), false);
       this.resetBulkMode();
       this.loading.set(false);

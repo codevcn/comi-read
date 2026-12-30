@@ -1146,6 +1146,8 @@ export class StreamController {
     @InjectRepository(AppUserDashboardStream) private readonly dashRepo: Repository<AppUserDashboardStream>,
     @InjectRepository(AppUserSideNavStream) private readonly navRepo: Repository<AppUserSideNavStream>,
     @InjectRepository(AppUserExternalSource) private readonly extRepo: Repository<AppUserExternalSource>,
+    @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
+    private readonly accessControl: AccessControlService,
   ) {}
 
   @Get('dashboard')
@@ -1157,7 +1159,44 @@ export class StreamController {
   @Get('sidenav')
   async sidenav(@Req() req: AuthenticatedRequest, @Query('visibleOnly') visibleOnly?: string) {
     const items = await this.navRepo.find({ where: { appUserId: req.user!.userId }, order: { order: 'ASC' } });
-    return visibleOnly === 'true' ? items.filter((i) => i.visible) : items;
+    const filtered = visibleOnly === 'true' ? items.filter((i) => i.visible) : items;
+
+    const accessibleIds = await this.accessControl.getAccessibleLibraryIds(req.user!.userId, req.user!.isAdmin);
+    if (accessibleIds.length === 0) return filtered;
+
+    const existingLibIds = new Set(
+      items
+        .filter((i) => i.streamType === SideNavStreamType.Library && i.libraryId != null)
+        .map((i) => i.libraryId as number),
+    );
+    const libs = await this.libraryRepo.find({
+      where: { id: In(accessibleIds) },
+      order: { name: 'ASC' },
+    });
+    const maxOrder = items.reduce((acc, i) => Math.max(acc, i.order), -1);
+    const virtualLibs = libs
+      .filter((l) => !existingLibIds.has(l.id))
+      .map((l, idx) => ({
+        id: -l.id,
+        name: l.name,
+        order: maxOrder + 1 + idx,
+        libraryId: l.id,
+        isProvided: true,
+        streamType: SideNavStreamType.Library,
+        visible: true,
+        smartFilterId: 0,
+        entityType: 0,
+        library: {
+          id: l.id,
+          name: l.name,
+          type: l.type,
+          ownerUserId: l.ownerUserId ?? null,
+          isShared: Boolean(l.isShared),
+          coverImage: l.coverImageFileId ? `library-${l.id}` : null,
+          lastScanned: l.lastScanned,
+        },
+      }));
+    return [...filtered, ...virtualLibs];
   }
 
   @Post('add-dashboard-stream')
@@ -1241,7 +1280,9 @@ export class StreamController {
   @Post('update-sidenav-stream')
   @HttpCode(200)
   async updateSidenav(@Req() req: AuthenticatedRequest, @Body() body: { id: number; visible?: boolean; order?: number }) {
-    await this.navRepo.update({ id: body.id, appUserId: req.user!.userId }, { visible: body.visible, order: body.order });
+    if (Number(body.id) > 0) {
+      await this.navRepo.update({ id: body.id, appUserId: req.user!.userId }, { visible: body.visible, order: body.order });
+    }
     return { ok: true };
   }
 
@@ -1252,8 +1293,9 @@ export class StreamController {
     @Body() body: { ids: number[]; visibility?: boolean; targetVisibility?: boolean },
   ) {
     const visible = body.visibility ?? body.targetVisibility;
-    if (body.ids?.length && visible !== undefined) {
-      await this.navRepo.update({ id: In(body.ids), appUserId: req.user!.userId }, { visible });
+    const realIds = (body.ids ?? []).filter((id) => Number(id) > 0);
+    if (realIds.length && visible !== undefined) {
+      await this.navRepo.update({ id: In(realIds), appUserId: req.user!.userId }, { visible });
     }
     return { ok: true };
   }
@@ -1261,13 +1303,18 @@ export class StreamController {
   @Post('update-sidenav-position')
   @HttpCode(200)
   async updateSidenavPos(@Req() req: AuthenticatedRequest, @Body() body: { id: number; toPosition: number }) {
-    await this.navRepo.update({ id: body.id, appUserId: req.user!.userId }, { order: body.toPosition });
+    if (Number(body.id) > 0) {
+      await this.navRepo.update({ id: body.id, appUserId: req.user!.userId }, { order: body.toPosition });
+    }
     return { ok: true };
   }
 
   @Delete('smart-filter-side-nav-stream')
   async deleteSidenavStream(@Req() req: AuthenticatedRequest, @Query('sideNavStreamId') id: string) {
-    await this.navRepo.delete({ id: Number(id), appUserId: req.user!.userId });
+    const numId = Number(id);
+    if (numId > 0) {
+      await this.navRepo.delete({ id: numId, appUserId: req.user!.userId });
+    }
     return { ok: true };
   }
 

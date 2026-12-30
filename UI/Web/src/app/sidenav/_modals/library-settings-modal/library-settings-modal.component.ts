@@ -133,6 +133,7 @@ interface FormModel {
   enableMetadata: boolean;
   removePrefixForSortName: boolean;
   inheritWebLinksFromFirstChapter: boolean;
+  isShared: boolean;
   defaultLanguage: string;
   metadataProvider: MetadataProvider;
   excludePatterns: string[];
@@ -170,6 +171,8 @@ export class LibrarySettingsModalComponent implements OnInit {
   private readonly injector = inject(Injector);
 
   protected readonly isAdmin = this.accountService.hasAdminRole;
+  protected readonly canConfigureSharing = computed(() =>
+    this.isAdmin() && (this.isAddLibrary() || (this.library()?.ownerUserId ?? null) === null));
   private readonly serverInfo = toSignal(this.isAdmin() ? this.serverService.getServerInfo() : of(undefined));
   private readonly isWindowsServer = computed(() => this.serverInfo()?.isWindows ?? false);
   protected readonly isDockerServer = computed(() => this.serverInfo()?.isDocker ?? false);
@@ -206,6 +209,7 @@ export class LibrarySettingsModalComponent implements OnInit {
     includeInRecommended: true,
     includeInSearch: true,
     inheritWebLinksFromFirstChapter: false,
+    isShared: false,
     fileGroupTypes: this.getLibraryFileTypes(LibraryType.Manga),
     manageCollections: false,
     manageReadingLists: false,
@@ -440,6 +444,7 @@ export class LibrarySettingsModalComponent implements OnInit {
       includeInRecommended: library.includeInRecommended,
       includeInSearch: library.includeInSearch,
       inheritWebLinksFromFirstChapter: library.inheritWebLinksFromFirstChapter,
+      isShared: Boolean(library.isShared),
       fileGroupTypes: library.libraryFileTypes,
       manageCollections: library.manageCollections,
       manageReadingLists: library.manageReadingLists,

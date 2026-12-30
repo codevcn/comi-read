@@ -26,6 +26,8 @@ export interface LiteLibrary {
 export interface Library extends LiteLibrary, IHasCover {
     id: number;
     name: string;
+    ownerUserId?: number | null;
+    isShared?: boolean;
     type: LibraryType;
     lastScanned: string;
     folders: string[];

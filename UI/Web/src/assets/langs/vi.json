@@ -504,6 +504,8 @@
         "edit": "{{common.edit}}"
     },
     "library-settings-modal": {
+        "is-shared-label": "Chia sẻ cho cộng đồng",
+        "is-shared-tooltip": "Tự động mở quyền đọc cho tất cả tài khoản hiện có và tài khoản mới đăng ký (vẫn áp dụng giới hạn độ tuổi). Không cấp quyền tải lên hoặc chỉnh sửa.",
         "close": "{{common.close}}",
         "reset": "{{common.reset}}",
         "cancel": "{{common.cancel}}",
@@ -792,6 +794,10 @@
         "size-limit-label": "Giới Hạn Kích Thước"
     },
     "manage-library": {
+        "scope-header": "Phạm vi",
+        "scope-community": "Cộng đồng",
+        "scope-system": "Riêng tư",
+        "scope-personal": "Cá nhân",
         "loading": "{{common.loading}}",
         "actions-header": "{{manage-users.actions-header}}",
         "name-header": "{{manage-users.name-header}}",
@@ -813,7 +819,7 @@
         "bulk-copy-to": "Chọn thư viện nào để sao chép cài đặt từ {{libraryName}} sang",
         "include-type-tooltip": "Điều này sẽ không quét tự động. Trong lần quét tiếp theo, bạn có thể sẽ gặp thay đổi Series do sự khác biệt trong phân tích cú pháp",
         "add-library": "Thêm Thư Viện",
-        "edit-library-by-name": "Xóa {{name}}",
+        "edit-library-by-name": "Sửa {{name}}",
         "folder-count": "{{num}} thư mục"
     },
     "copy-settings-from-library-modal": {

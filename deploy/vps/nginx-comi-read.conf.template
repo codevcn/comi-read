@@ -1,12 +1,12 @@
-# Nginx reverse proxy for Comi Read (comiread.codevcn.site)
+# Nginx reverse proxy for Comi Read (comiread.yangyry.site)
 #
 # Installed to /etc/nginx/sites-available/comi-read and symlinked to sites-enabled/
-# TLS managed by Certbot: sudo certbot --nginx -d comiread.codevcn.site --redirect
+# TLS managed by Certbot: sudo certbot --nginx -d comiread.yangyry.site --redirect
 
 server {
     listen 80;
     listen [::]:80;
-    server_name comiread.codevcn.site;
+    server_name comiread.yangyry.site;
 
     client_max_body_size 32m;
 

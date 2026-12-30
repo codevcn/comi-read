@@ -271,6 +271,18 @@
             </app-setting-switch>
           </div>
 
+          @if (canConfigureSharing()) {
+            <div class="row g-0 mt-4 mb-4">
+              <app-setting-switch [title]="t('is-shared-label')" [subtitle]="t('is-shared-tooltip')">
+                <ng-template>
+                  <div class="form-check form-switch float-end">
+                    <input type="checkbox" role="switch" [formField]="formGroup.isShared" class="form-check-input" id="library-is-shared">
+                  </div>
+                </ng-template>
+              </app-setting-switch>
+            </div>
+          }
+
           <div class="row g-0 mt-4 mb-4">
             <app-setting-switch [title]="t('inherit-web-links-label')" [subtitle]="t('inherit-web-links-tooltip')">
               <ng-template>

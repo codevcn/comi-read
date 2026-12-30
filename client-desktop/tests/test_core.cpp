@@ -128,12 +128,12 @@ private slots:
     }
 
     void httpsPolicyEnforcedOutsideLoopback() {
-        QVERIFY(isSecureServerUrl(QStringLiteral("https://comiread.codevcn.site")));
+        QVERIFY(isSecureServerUrl(QStringLiteral("https://comiread.yangyry.site")));
         QVERIFY(isSecureServerUrl(QStringLiteral("http://127.0.0.1:5000")));
         QVERIFY(isSecureServerUrl(QStringLiteral("http://localhost:5000")));
-        QVERIFY(!isSecureServerUrl(QStringLiteral("http://comiread.codevcn.site")));
+        QVERIFY(!isSecureServerUrl(QStringLiteral("http://comiread.yangyry.site")));
         QVERIFY(!isSecureServerUrl(QStringLiteral("http://47.129.89.212:5000")));
-        QVERIFY(!isSecureServerUrl(QStringLiteral("ftp://comiread.codevcn.site")));
+        QVERIFY(!isSecureServerUrl(QStringLiteral("ftp://comiread.yangyry.site")));
     }
 
 #ifdef _WIN32
@@ -183,7 +183,7 @@ private slots:
         const qint64 now = 1798530000;
         const QJsonObject header{{QStringLiteral("alg"), QStringLiteral("RS256")}, {QStringLiteral("kid"), QStringLiteral("test-kid-1")}};
         const QJsonObject claims{
-            {QStringLiteral("iss"), QStringLiteral("https://comiread.codevcn.site")},
+            {QStringLiteral("iss"), QStringLiteral("https://comiread.yangyry.site")},
             {QStringLiteral("sub"), QStringLiteral("1")},
             {QStringLiteral("aud"), QStringLiteral("comiread-cli")},
             {QStringLiteral("nonce"), QStringLiteral("nonce-value-1234567890")},
@@ -194,11 +194,11 @@ private slots:
         const QString validToken = signJwt(header, claims);
         QJsonObject out;
         QString err;
-        QVERIFY2(verifyRs256IdToken(validToken, jwks, QStringLiteral("https://comiread.codevcn.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err), qPrintable(err));
+        QVERIFY2(verifyRs256IdToken(validToken, jwks, QStringLiteral("https://comiread.yangyry.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err), qPrintable(err));
         QCOMPARE(out.value(QStringLiteral("preferred_username")).toString(), QStringLiteral("Codevcn"));
 
         // Wrong nonce rejected
-        QVERIFY(!verifyRs256IdToken(validToken, jwks, QStringLiteral("https://comiread.codevcn.site"), QStringLiteral("comiread-cli"), QStringLiteral("wrong-nonce-1234567890"), now, &out, &err));
+        QVERIFY(!verifyRs256IdToken(validToken, jwks, QStringLiteral("https://comiread.yangyry.site"), QStringLiteral("comiread-cli"), QStringLiteral("wrong-nonce-1234567890"), now, &out, &err));
         // Wrong issuer rejected
         QVERIFY(!verifyRs256IdToken(validToken, jwks, QStringLiteral("https://evil.example"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err));
         // Tampered payload rejected
@@ -206,10 +206,10 @@ private slots:
         QJsonObject badClaims = claims;
         badClaims.insert(QStringLiteral("sub"), QStringLiteral("999"));
         parts[1] = QString::fromLatin1(QJsonDocument(badClaims).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
-        QVERIFY(!verifyRs256IdToken(parts.join(QLatin1Char('.')), jwks, QStringLiteral("https://comiread.codevcn.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err));
+        QVERIFY(!verifyRs256IdToken(parts.join(QLatin1Char('.')), jwks, QStringLiteral("https://comiread.yangyry.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err));
         // alg=none rejected
         const QString noneToken = signJwt(QJsonObject{{QStringLiteral("alg"), QStringLiteral("none")}, {QStringLiteral("kid"), QStringLiteral("test-kid-1")}}, claims);
-        QVERIFY(!verifyRs256IdToken(noneToken, jwks, QStringLiteral("https://comiread.codevcn.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err));
+        QVERIFY(!verifyRs256IdToken(noneToken, jwks, QStringLiteral("https://comiread.yangyry.site"), QStringLiteral("comiread-cli"), QStringLiteral("nonce-value-1234567890"), now, &out, &err));
 
         BCryptDestroyKey(hKey);
         BCryptCloseAlgorithmProvider(hAlg, 0);
