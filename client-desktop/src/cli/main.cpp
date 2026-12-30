@@ -437,7 +437,14 @@ int main(int argc, char* argv[]) {
             profile.email = res.email;
             profile.accessTokenExpiresAt = res.accessTokenExpiresAt;
             profile.expiresAtUtc = res.expiresAtUtc;
-            ConfigStore::save(profile);
+            QString saveErr;
+            if (!ConfigStore::save(profile, &saveErr)) {
+                return emitError(
+                    QStringLiteral("Failed to store credentials in %1: %2")
+                        .arg(ConfigStore::credentialStoreName(), saveErr.isEmpty() ? QStringLiteral("unknown error") : saveErr),
+                    1,
+                    jsonMode);
+            }
 
             if (jsonMode) {
                 writeJson({
@@ -471,7 +478,14 @@ int main(int argc, char* argv[]) {
             profile.expiresAtUtc.clear();
             profile.accessTokenExpiresAt = 0;
             profile.authMode = QStringLiteral("oidc");
-            ConfigStore::save(profile);
+            QString saveErr;
+            if (!ConfigStore::save(profile, &saveErr)) {
+                return emitError(
+                    QStringLiteral("Failed to store credentials in %1: %2")
+                        .arg(ConfigStore::credentialStoreName(), saveErr.isEmpty() ? QStringLiteral("unknown error") : saveErr),
+                    1,
+                    jsonMode);
+            }
             if (jsonMode) {
                 writeJson({{QStringLiteral("ok"), true}, {QStringLiteral("profile"), profile.name}, {QStringLiteral("loggedOut"), true}});
             } else {
@@ -536,7 +550,14 @@ int main(int argc, char* argv[]) {
                 profile.apiKey = envKey;
                 profile.authMode = QStringLiteral("key");
             }
-            ConfigStore::save(profile);
+            QString saveErr;
+            if (!ConfigStore::save(profile, &saveErr)) {
+                return emitError(
+                    QStringLiteral("Failed to store credentials in %1: %2")
+                        .arg(ConfigStore::credentialStoreName(), saveErr.isEmpty() ? QStringLiteral("unknown error") : saveErr),
+                    1,
+                    jsonMode);
+            }
             QJsonObject obj{
                 {QStringLiteral("ok"), true},
                 {QStringLiteral("profile"), profile.name},

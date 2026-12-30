@@ -24,12 +24,20 @@ QString normalizeProfileName(const QString& name) {
 }
 
 #ifdef _WIN32
-bool writeOsSecret(const QString& target, const QString& username, const QByteArray& utf8Blob) {
+constexpr DWORD kMinModernCredBlobBytes = 5 * 512; // MinGW-w64 wincred.h defines legacy 512 instead of WinSDK 2560
+
+bool writeOsSecret(const QString& target, const QString& username, const QByteArray& utf8Blob, QString* errorOut = nullptr) {
     if (utf8Blob.isEmpty()) {
         CredDeleteW(reinterpret_cast<const wchar_t*>(target.utf16()), CRED_TYPE_GENERIC, 0);
         return true;
     }
-    if (static_cast<DWORD>(utf8Blob.size()) > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+    const DWORD maxBlobBytes = qMax<DWORD>(static_cast<DWORD>(CRED_MAX_CREDENTIAL_BLOB_SIZE), kMinModernCredBlobBytes);
+    if (static_cast<DWORD>(utf8Blob.size()) > maxBlobBytes) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Credential blob exceeds Windows Credential Manager limit (%1 > %2 bytes)")
+                .arg(utf8Blob.size())
+                .arg(maxBlobBytes);
+        }
         return false;
     }
     QString mutableTarget = target;
@@ -42,7 +50,13 @@ bool writeOsSecret(const QString& target, const QString& username, const QByteAr
     cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char*>(utf8Blob.data()));
     cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
     cred.UserName = reinterpret_cast<LPWSTR>(const_cast<ushort*>(mutableUser.utf16()));
-    return CredWriteW(&cred, 0) != FALSE;
+    if (!CredWriteW(&cred, 0)) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("CredWriteW failed (Win32 error %1)").arg(GetLastError());
+        }
+        return false;
+    }
+    return true;
 }
 
 QByteArray readOsSecret(const QString& target) {
@@ -131,7 +145,7 @@ ClientProfile ConfigStore::load(const QString& profileName) {
     return p;
 }
 
-void ConfigStore::save(const ClientProfile& profile) {
+bool ConfigStore::save(const ClientProfile& profile, QString* errorOut) {
     const QString norm = normalizeProfileName(profile.name);
     QSettings s = makeSettings();
     s.beginGroup(QStringLiteral("profile_%1").arg(norm));
@@ -160,7 +174,7 @@ void ConfigStore::save(const ClientProfile& profile) {
         || !profile.apiKey.trimmed().isEmpty();
     if (!hasSecret) {
         deleteOsSecret(target);
-        return;
+        return true;
     }
     QJsonObject secret{
         {QStringLiteral("authMode"), profile.authMode.isEmpty() ? QStringLiteral("oidc") : profile.authMode.trimmed()},
@@ -169,7 +183,10 @@ void ConfigStore::save(const ClientProfile& profile) {
         {QStringLiteral("refreshToken"), profile.refreshToken.trimmed()},
         {QStringLiteral("apiKey"), profile.apiKey.trimmed()},
     };
-    writeOsSecret(target, profile.username.trimmed(), QJsonDocument(secret).toJson(QJsonDocument::Compact));
+    return writeOsSecret(target, profile.username.trimmed(), QJsonDocument(secret).toJson(QJsonDocument::Compact), errorOut);
+#else
+    Q_UNUSED(errorOut);
+    return true;
 #endif
 }
 

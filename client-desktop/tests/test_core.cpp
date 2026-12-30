@@ -16,6 +16,7 @@
 #include "core/browser_auth.hpp"
 #include "core/cbz_packer.hpp"
 #include "core/comic_info_builder.hpp"
+#include "core/config_store.hpp"
 #include "core/hash_utils.hpp"
 #include "core/input_adapter.hpp"
 #include "core/models.hpp"
@@ -594,6 +595,28 @@ private slots:
         QVERIFY(cliArgs.contains(QStringLiteral("/VERYSILENT")));
         QVERIFY(!cliArgs.contains(QStringLiteral("/RELAUNCHGUI=1")));
     }
+
+#ifdef _WIN32
+    void credentialStorePersistsLargeOidcTokenBlob() {
+        const QString testProfile = QStringLiteral("__comi_unit_test_cred__");
+        ClientProfile p;
+        p.name = testProfile;
+        p.serverUrl = QStringLiteral("https://comiread.yangyry.site");
+        p.authMode = QStringLiteral("oidc");
+        p.username = QStringLiteral("cred-tester");
+        // Exceeds MinGW-w64 legacy CRED_MAX_CREDENTIAL_BLOB_SIZE (512) while staying well within WinSDK 2560
+        p.accessToken = QString(900, QLatin1Char('A'));
+        p.refreshToken = QString(64, QLatin1Char('R'));
+
+        QString err;
+        QVERIFY2(ConfigStore::save(p, &err), qPrintable(err));
+        const ClientProfile loaded = ConfigStore::load(testProfile);
+        ConfigStore::clear(testProfile);
+
+        QCOMPARE(loaded.accessToken, p.accessToken);
+        QCOMPARE(loaded.refreshToken, p.refreshToken);
+    }
+#endif
 };
 
 QTEST_MAIN(TestComiCore)

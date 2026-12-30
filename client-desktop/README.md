@@ -1,6 +1,6 @@
 # Comi Read Desktop Client (`comiread-cli` & `comiread-gui`)
 
-> **Version:** `0.4.1` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
+> **Version:** `0.4.2` (`onedir` Windows x64 package — both executables share one Qt 6 / MinGW / ICU runtime).
 > **Audience:** Human users **and** AI coding agents. Read this file once to operate `comiread-cli.exe` reliably without guessing flags, exit codes, or JSON contracts.
 
 ---
@@ -15,7 +15,7 @@ Keep all files in this directory together — **do not** move `comiread-cli.exe`
 - `LICENSE-comi-read.txt`, `LICENSE-miniz.txt` — Legal notices (GPL-3.0 / vendored `miniz` MIT).
 
 **PATH & terminal restart:**
-- If installed via `ComiRead-Setup-0.4.1.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
+- If installed via `ComiRead-Setup-0.4.2.exe` with the default **Add install folder to PATH** option checked, both `comiread-cli` and `comiread-gui` are available globally in any **newly opened** terminal or AI coding agent session.
 - Processes started *before* installation keep their previous `PATH` snapshot and must be restarted to resolve `comiread-cli` without a full path.
 - Default per-user install location: `%LOCALAPPDATA%\Programs\Comi Read`.
 
@@ -105,7 +105,7 @@ Syntax: `comiread-cli <command> [action] [options]`
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `-h`, `--help` | — | Show full CLI help (options, env var, formats, exit codes) |
-| `-v`, `--version` | — | Print `comiread-cli 0.4.1` |
+| `-v`, `--version` | — | Print `comiread-cli 0.4.2` |
 | `--profile <name>` | `default` | Profile name for config & Credential Manager key |
 | `--server <url>` | profile | Comi Read server URL (`https://` required outside loopback) |
 | `--library <id>` | profile | Target Library ID (from `comiread-cli libraries`) |
@@ -236,7 +236,7 @@ Supported image extensions (packed into `.cbz`): **`.png`, `.jpg`, `.jpeg`, `.we
 
 ## 8. GUI Quick Notes & Uninstall
 
-- Launch `comiread-gui` (or via Start Menu → **Comi Read**). The current version (`v0.4.1`) is displayed in the bottom-right status bar alongside **Kiểm tra cập nhật** (silent background check every `24h`, manual button always bypasses cache). When a new release is detected, an update banner and **Cập nhật ngay** button appear right on the login screen (no sign-in required) and inside the workspace. Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
+- Launch `comiread-gui` (or via Start Menu → **Comi Read**). The current version (`v0.4.2`) is displayed in the bottom-right status bar alongside **Kiểm tra cập nhật** (silent background check every `24h`, manual button always bypasses cache). When a new release is detected, an update banner and **Cập nhật ngay** button appear right on the login screen (no sign-in required) and inside the workspace. Closing the window hides it to the **system tray**; use the tray menu → **Thoát hẳn** to exit completely.
 - Uninstalling via Windows *Installed apps* removes the install directory, shortcuts, and the exact `PATH` entry while **preserving** saved credentials in Windows Credential Manager and INI config so upgrades never force re-login.
 - Upgrading runs seamlessly in-place; if `comiread-gui.exe` is running in the tray, Setup prompts to close it cleanly.
 

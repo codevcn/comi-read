@@ -17,7 +17,7 @@ struct ResolvedAuth {
 class ConfigStore {
 public:
     static ClientProfile load(const QString& profileName = QStringLiteral("default"));
-    static void save(const ClientProfile& profile);
+    static bool save(const ClientProfile& profile, QString* errorOut = nullptr);
     static void clear(const QString& profileName = QStringLiteral("default"));
     static QString resolveApiKey(const ClientProfile& profile);
     static ResolvedAuth resolveAuth(const ClientProfile& profile);
