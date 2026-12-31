@@ -46,6 +46,70 @@ import {
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
 import { ScannerService } from '../scanner/scanner.service';
 
+function parseOptionalNonNegInt(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.trunc(n);
+}
+
+function externalMetadataIdsOf(entity: {
+  aniListId?: number | null;
+  malId?: number | null;
+  hardcoverId?: number | null;
+  metronId?: number | null;
+  comicVineId?: string | null;
+  mangaBakaId?: number | null;
+  cbrId?: number | null;
+}) {
+  return {
+    aniListId: Number(entity.aniListId) || 0,
+    malId: Number(entity.malId) || 0,
+    hardcoverId: Number(entity.hardcoverId) || 0,
+    metronId: Number(entity.metronId) || 0,
+    comicVineId: entity.comicVineId ?? '',
+    mangaBakaId: Number(entity.mangaBakaId) || 0,
+    cbrId: Number(entity.cbrId) || 0,
+  };
+}
+
+function applyExternalMetadataIds(entity: Record<string, any>, body: Record<string, any>): void {
+  const numericFields = ['aniListId', 'malId', 'hardcoverId', 'metronId', 'mangaBakaId'] as const;
+  for (const field of numericFields) {
+    if (body[field] === undefined) continue;
+    const parsed = parseOptionalNonNegInt(body[field]);
+    if (parsed !== null) entity[field] = parsed;
+  }
+  if (body.comicVineId !== undefined) {
+    entity.comicVineId = body.comicVineId === null ? '' : String(body.comicVineId).trim();
+  }
+}
+
+export function toVolumeDto(v: Volume, chapters: ReturnType<typeof toChapterDto>[] = []) {
+  return {
+    id: v.id,
+    name: v.name,
+    lookupName: v.lookupName ?? '',
+    minNumber: v.minNumber,
+    maxNumber: v.maxNumber,
+    pages: v.pages,
+    pagesRead: chapters.reduce((acc, c) => acc + c.pagesRead, 0),
+    seriesId: v.seriesId,
+    chapters,
+    coverImage: v.coverImageFileId ? `volume-${v.id}` : null,
+    coverImageLocked: Boolean(v.coverImageLocked),
+    created: v.created,
+    lastModified: v.lastModified,
+    createdUtc: v.createdUtc,
+    lastModifiedUtc: v.lastModifiedUtc,
+    wordCount: v.wordCount ?? 0,
+    minHoursToRead: v.minHoursToRead ?? 0,
+    maxHoursToRead: v.maxHoursToRead ?? 0,
+    avgHoursToRead: v.avgHoursToRead ?? 0,
+    ...externalMetadataIdsOf(v),
+  };
+}
+
 export function toChapterDto(c: Chapter, pagesRead = 0) {
   const people = c.people ?? [];
   const byRole = (role: PersonRole) =>
@@ -99,6 +163,28 @@ export function toChapterDto(c: Chapter, pagesRead = 0) {
     avgHoursToRead: c.avgHoursToRead ?? 0,
     count: c.count ?? 0,
     totalCount: c.totalCount ?? 0,
+    ...externalMetadataIdsOf(c),
+    ageRatingLocked: Boolean(c.ageRatingLocked),
+    titleNameLocked: Boolean(c.titleNameLocked),
+    genresLocked: Boolean(c.genresLocked),
+    tagsLocked: Boolean(c.tagsLocked),
+    writerLocked: Boolean(c.writerLocked),
+    characterLocked: Boolean(c.characterLocked),
+    coloristLocked: Boolean(c.coloristLocked),
+    editorLocked: Boolean(c.editorLocked),
+    inkerLocked: Boolean(c.inkerLocked),
+    imprintLocked: Boolean(c.imprintLocked),
+    lettererLocked: Boolean(c.lettererLocked),
+    pencillerLocked: Boolean(c.pencillerLocked),
+    publisherLocked: Boolean(c.publisherLocked),
+    translatorLocked: Boolean(c.translatorLocked),
+    teamLocked: Boolean(c.teamLocked),
+    locationLocked: Boolean(c.locationLocked),
+    coverArtistLocked: Boolean(c.coverArtistLocked),
+    languageLocked: Boolean(c.languageLocked),
+    summaryLocked: Boolean(c.summaryLocked),
+    isbnLocked: Boolean(c.isbnLocked),
+    releaseDateLocked: Boolean(c.releaseDateLocked),
   };
 }
 
@@ -163,6 +249,10 @@ export class SeriesController {
       coverImage: s.coverImageFileId ? `series-${s.id}` : null,
       dontMatch: s.dontMatch,
       isBlacklisted: s.isBlacklisted,
+      isStandAlone: Boolean(s.isStandAlone),
+      mangaBakaEditionId: s.mangaBakaEditionId ?? '',
+      metadataProviderOverride: s.metadataProviderOverride ?? null,
+      ...externalMetadataIdsOf(s),
     };
   }
 
@@ -397,23 +487,7 @@ export class SeriesController {
         const chs = [...(v.chapters ?? [])]
           .sort((a, b) => a.sortOrder - b.sortOrder || a.minNumber - b.minNumber)
           .map((c) => toChapterDto(c, byCh.get(c.id) ?? 0));
-        return {
-          id: v.id,
-          name: v.name,
-          lookupName: v.lookupName,
-          minNumber: v.minNumber,
-          maxNumber: v.maxNumber,
-          pages: v.pages,
-          pagesRead: chs.reduce((acc, c) => acc + c.pagesRead, 0),
-          seriesId: v.seriesId,
-          chapters: chs,
-          coverImage: v.coverImageFileId ? `volume-${v.id}` : null,
-          coverImageLocked: v.coverImageLocked,
-          created: v.created,
-          lastModified: v.lastModified,
-          createdUtc: v.createdUtc,
-          lastModifiedUtc: v.lastModifiedUtc,
-        };
+        return toVolumeDto(v, chs);
       });
   }
 
@@ -431,12 +505,7 @@ export class SeriesController {
     const progs = await this.progressRepo.find({ where: { appUserId: req.user!.userId, seriesId: v.seriesId } });
     const byCh = new Map(progs.map((p) => [p.chapterId, p.pagesRead]));
     const chapters = (v.chapters ?? []).map((c) => toChapterDto(c, byCh.get(c.id) ?? 0));
-    return {
-      ...v,
-      chapters,
-      pagesRead: chapters.reduce((acc, c) => acc + c.pagesRead, 0),
-      coverImage: v.coverImageFileId ? `volume-${v.id}` : null,
-    };
+    return toVolumeDto(v, chapters);
   }
 
   @Get('chapter')
@@ -501,6 +570,19 @@ export class SeriesController {
       summaryLocked: meta.summaryLocked,
       genresLocked: meta.genresLocked,
       tagsLocked: meta.tagsLocked,
+      writerLocked: Boolean(meta.writerLocked),
+      characterLocked: Boolean(meta.characterLocked),
+      coloristLocked: Boolean(meta.coloristLocked),
+      editorLocked: Boolean(meta.editorLocked),
+      inkerLocked: Boolean(meta.inkerLocked),
+      imprintLocked: Boolean(meta.imprintLocked),
+      lettererLocked: Boolean(meta.lettererLocked),
+      pencillerLocked: Boolean(meta.pencillerLocked),
+      publisherLocked: Boolean(meta.publisherLocked),
+      translatorLocked: Boolean(meta.translatorLocked),
+      teamLocked: Boolean(meta.teamLocked),
+      locationLocked: Boolean(meta.locationLocked),
+      coverArtistLocked: Boolean(meta.coverArtistLocked),
       ageRatingLocked: meta.ageRatingLocked,
       publicationStatusLocked: meta.publicationStatusLocked,
       languageLocked: meta.languageLocked,
@@ -555,6 +637,67 @@ export class SeriesController {
     }
 
     await this.metaRepo.save(meta);
+
+    const roleFields: ReadonlyArray<[string, PersonRole]> = [
+      ['writers', PersonRole.Writer],
+      ['coverArtists', PersonRole.CoverArtist],
+      ['publishers', PersonRole.Publisher],
+      ['characters', PersonRole.Character],
+      ['pencillers', PersonRole.Penciller],
+      ['inkers', PersonRole.Inker],
+      ['imprints', PersonRole.Imprint],
+      ['colorists', PersonRole.Colorist],
+      ['letterers', PersonRole.Letterer],
+      ['editors', PersonRole.Editor],
+      ['translators', PersonRole.Translator],
+      ['teams', PersonRole.Team],
+      ['locations', PersonRole.Location],
+    ];
+
+    for (const [field, role] of roleFields) {
+      const incoming = seriesMetaDto[field];
+      if (!Array.isArray(incoming)) continue;
+
+      await this.smpRepo.delete({ seriesMetadataId: meta.id, role });
+      const seenPersonIds = new Set<number>();
+      let orderWeight = 0;
+
+      for (const item of incoming) {
+        let person: Person | null = null;
+        const candidateId = Number(item?.id);
+        if (Number.isSafeInteger(candidateId) && candidateId > 0) {
+          person = await this.personRepo.findOne({ where: { id: candidateId } });
+        }
+        if (!person) {
+          const cleanName = String(item?.name ?? (typeof item === 'string' ? item : '')).trim();
+          if (!cleanName) continue;
+          const norm = normalizeSeriesName(cleanName);
+          person = await this.personRepo.findOne({ where: { normalizedName: norm } });
+          if (!person) {
+            person = await this.personRepo
+              .createQueryBuilder('p')
+              .where('LOWER(TRIM(p.name)) = :lower', { lower: cleanName.toLowerCase() })
+              .getOne();
+          }
+          if (!person) {
+            person = await this.personRepo.save(
+              this.personRepo.create({ name: cleanName, normalizedName: norm }),
+            );
+          }
+        }
+        if (seenPersonIds.has(person.id)) continue;
+        seenPersonIds.add(person.id);
+        await this.smpRepo.save(
+          this.smpRepo.create({
+            seriesMetadataId: meta.id,
+            personId: person.id,
+            role,
+            orderWeight: orderWeight++,
+          }),
+        );
+      }
+    }
+
     return { ok: true };
   }
 
@@ -666,16 +809,27 @@ export class SeriesController {
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
   async updateSeries(@Body() body: Record<string, any>) {
-    const s = await this.seriesRepo.findOne({ where: { id: Number(body.id) } });
+    const s = await this.seriesRepo.findOne({ where: { id: Number(body.id) }, relations: { library: true } });
     if (!s) throw new NotFoundException('Series not found');
     for (const k of ['name', 'sortName', 'localizedName', 'nameLocked', 'sortNameLocked', 'localizedNameLocked', 'coverImageLocked', 'dontMatch'] as const) {
       if (body[k] !== undefined) (s as any)[k] = body[k];
     }
+    if (body.metadataProviderOverride !== undefined) {
+      if (body.metadataProviderOverride === null || body.metadataProviderOverride === '') {
+        s.metadataProviderOverride = null;
+      } else {
+        const provider = Number(body.metadataProviderOverride);
+        if (Number.isInteger(provider) && provider >= 0) {
+          s.metadataProviderOverride = provider;
+        }
+      }
+    }
+    applyExternalMetadataIds(s, body);
     s.normalizedName = normalizeSeriesName(s.name);
     s.normalizedLocalizedName = normalizeSeriesName(s.localizedName);
     s.lastModifiedUtc = new Date().toISOString();
     await this.seriesRepo.save(s);
-    return this.toSeriesDto(s);
+    return this.toSeriesDto(s, 0, s.library?.name ?? '');
   }
 
   @Post('scan')
@@ -844,11 +998,7 @@ export class VolumeController {
       relations: { chapters: { files: true, genres: true, tags: true, people: { person: true } } },
     });
     if (!v) return null;
-    return {
-      ...v,
-      chapters: (v.chapters ?? []).map((c) => toChapterDto(c)),
-      coverImage: v.coverImageFileId ? `volume-${v.id}` : null,
-    };
+    return toVolumeDto(v, (v.chapters ?? []).map((c) => toChapterDto(c)));
   }
 
   @Post('multiple')
@@ -858,7 +1008,7 @@ export class VolumeController {
     for (const id of ids ?? []) {
       if (await this.accessControl.hasAccessToVolume(req.user!.userId, id, req.user)) {
         const v = await this.volumeRepo.findOne({ where: { id } });
-        if (v) out.push(v);
+        if (v) out.push(toVolumeDto(v));
       }
     }
     return out;
@@ -867,9 +1017,21 @@ export class VolumeController {
   @Post('update')
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
-  async update(@Body() body: { id: number; coverImageLocked?: boolean }) {
-    await this.volumeRepo.update({ id: Number(body.id) }, { coverImageLocked: body.coverImageLocked });
-    return { ok: true };
+  async update(@Body() body: Record<string, any>) {
+    const id = Number(body.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new NotFoundException('Volume not found');
+    }
+    const v = await this.volumeRepo.findOne({
+      where: { id },
+      relations: { chapters: { files: true, genres: true, tags: true, people: { person: true } } },
+    });
+    if (!v) throw new NotFoundException('Volume not found');
+    if (body.coverImageLocked !== undefined) v.coverImageLocked = Boolean(body.coverImageLocked);
+    applyExternalMetadataIds(v, body);
+    v.lastModifiedUtc = new Date().toISOString();
+    await this.volumeRepo.save(v);
+    return toVolumeDto(v, (v.chapters ?? []).map((c) => toChapterDto(c)));
   }
 
   @Delete()
@@ -908,16 +1070,25 @@ export class ChapterController {
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
   async update(@Body() body: Record<string, any>) {
-    const ch = await this.chapterRepo.findOne({ where: { id: Number(body.id) } });
+    const id = Number(body.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new NotFoundException('Chapter not found');
+    }
+    const ch = await this.chapterRepo.findOne({
+      where: { id },
+      relations: { files: true, genres: true, tags: true, people: { person: true } },
+    });
     if (!ch) throw new NotFoundException('Chapter not found');
     for (const k of [
-      'titleName', 'summary', 'ageRating', 'isbn', 'webLinks', 'sortOrder', 'sortOrderLocked',
+      'titleName', 'summary', 'ageRating', 'isbn', 'language', 'releaseDate', 'webLinks', 'sortOrder', 'sortOrderLocked',
       'coverImageLocked', 'titleNameLocked', 'summaryLocked', 'ageRatingLocked', 'languageLocked', 'isbnLocked', 'releaseDateLocked',
     ] as const) {
       if (body[k] !== undefined) (ch as any)[k] = body[k];
     }
+    applyExternalMetadataIds(ch, body);
+    ch.lastModifiedUtc = new Date().toISOString();
     await this.chapterRepo.save(ch);
-    return ch;
+    return toChapterDto(ch);
   }
 
   @Delete()

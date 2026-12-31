@@ -163,7 +163,11 @@ export class ImageController {
 
   @Get('web-link')
   webLink(@Res() res: Response) {
-    res.status(404).end();
+    // Serve a neutral link icon instead of 404 (no external favicon proxy / SSRF risk)
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>';
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.status(200).send(svg);
   }
 
   @Get('publisher')

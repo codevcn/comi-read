@@ -42,17 +42,17 @@ function signalParams(e: any): Record<string, unknown> {
 }
 
 
-export function toFieldView(source: Signal<AnyField | null>, destroyRef: DestroyRef): FieldView {
+export function toFieldView(source: Signal<AnyField | null | undefined>, destroyRef: DestroyRef): FieldView {
   const tree = computed(() => {
     const s = source();
-    return s !== null && isFieldTree(s) ? s : null;
+    return s != null && isFieldTree(s) ? s : null;
   });
   const state = () => tree()!();
 
   // reactive path only, empty for signal fields
   const events = toSignal(
     toObservable(source).pipe(
-      switchMap(s => s === null || isFieldTree(s) ? [] : (s as AbstractControl).events.pipe(startWith(null))),
+      switchMap(s => s == null || isFieldTree(s) ? [] : (s as AbstractControl).events.pipe(startWith(null))),
       takeUntilDestroyed(destroyRef)
     )
   );
@@ -77,7 +77,7 @@ export function toFieldView(source: Signal<AnyField | null>, destroyRef: Destroy
         });
       }
       events();
-      if (source() === null) return [];
+      if (source() == null) return [];
 
       const errs = (source() as AbstractControl).errors;
       if (!errs) return [];
@@ -88,19 +88,19 @@ export function toFieldView(source: Signal<AnyField | null>, destroyRef: Destroy
       }));
     }),
     touched: computed(() => {
-      if (source() === null) return false;
+      if (source() == null) return false;
       return tree() ? state().touched() : fromControl(c => c.touched)();
     }),
     dirty: computed(() => {
-      if (source() === null) return false;
+      if (source() == null) return false;
       return tree() ? state().dirty() : fromControl(c => c.dirty)();
     }),
     invalid: computed(() => {
-      if (source() === null) return false;
+      if (source() == null) return false;
       return tree() ? state().invalid() : fromControl(c => c.invalid)();
     }),
     valid: computed(() => {
-      if (source() === null) return true;
+      if (source() == null) return true;
       return tree() ? state().valid() : fromControl(c => c.valid)();
     }),
   }

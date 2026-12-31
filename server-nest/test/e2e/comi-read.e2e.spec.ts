@@ -895,4 +895,155 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
     await request(app.getHttpServer()).get('/api/collection/single?collectionId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
     await request(app.getHttpServer()).get('/api/readinglist?readingListId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
   });
+
+  it('T-039: Edit modal DTOs expose/persist external metadata IDs, locks & web-link fallback SVG', async () => {
+    const allAdmin = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    const skyward = allAdmin.body.find((s: any) => s.name === 'Skyward');
+    expect(skyward).toBeTruthy();
+
+    const expectedKeys = ['aniListId', 'malId', 'hardcoverId', 'metronId', 'comicVineId', 'mangaBakaId', 'cbrId'];
+    for (const k of expectedKeys) {
+      expect(skyward).toHaveProperty(k);
+    }
+    expect(typeof skyward.comicVineId).toBe('string');
+
+    // Series update persists external metadata IDs & metadataProviderOverride
+    const updatedSeries = await request(app.getHttpServer())
+      .post('/api/Series/update')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        id: skyward.id,
+        name: skyward.name,
+        sortName: skyward.sortName,
+        localizedName: skyward.localizedName,
+        metadataProviderOverride: 2,
+        aniListId: 12345,
+        malId: 54321,
+        hardcoverId: 111,
+        metronId: 222,
+        comicVineId: '4050-9999',
+        mangaBakaId: 333,
+      })
+      .expect(200);
+    expect(updatedSeries.body.aniListId).toBe(12345);
+    expect(updatedSeries.body.malId).toBe(54321);
+    expect(updatedSeries.body.comicVineId).toBe('4050-9999');
+    expect(updatedSeries.body.metadataProviderOverride).toBe(2);
+    expect(updatedSeries.body.cbrId).toBe(0);
+
+    // Series metadata exposes person lock booleans
+    const metaRes = await request(app.getHttpServer())
+      .get(`/api/Series/metadata?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    for (const lockKey of ['writerLocked', 'coverArtistLocked', 'publisherLocked', 'editorLocked', 'translatorLocked']) {
+      expect(typeof metaRes.body[lockKey]).toBe('boolean');
+    }
+
+    // Volumes & chapters expose and persist external metadata IDs and return full DTOs
+    const volsRes = await request(app.getHttpServer())
+      .get(`/api/Series/volumes?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(volsRes.body.length).toBeGreaterThan(0);
+    const vol = volsRes.body[0];
+    for (const k of expectedKeys) {
+      expect(vol).toHaveProperty(k);
+    }
+    const updatedVol = await request(app.getHttpServer())
+      .post('/api/Volume/update')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ id: vol.id, coverImageLocked: true, aniListId: 777, comicVineId: 'vol-77' })
+      .expect(200);
+    expect(updatedVol.body.id).toBe(vol.id);
+    expect(updatedVol.body.aniListId).toBe(777);
+    expect(updatedVol.body.comicVineId).toBe('vol-77');
+    expect(updatedVol.body.coverImageLocked).toBe(true);
+    expect(Array.isArray(updatedVol.body.chapters)).toBe(true);
+
+    const ch = vol.chapters[0];
+    expect(ch).toBeTruthy();
+    for (const k of expectedKeys) {
+      expect(ch).toHaveProperty(k);
+    }
+    const updatedCh = await request(app.getHttpServer())
+      .post('/api/Chapter/update')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ id: ch.id, malId: 888, comicVineId: 'ch-88', language: 'en' })
+      .expect(200);
+    expect(updatedCh.body.id).toBe(ch.id);
+    expect(updatedCh.body.malId).toBe(888);
+    expect(updatedCh.body.comicVineId).toBe('ch-88');
+    expect(updatedCh.body.language).toBe('en');
+    expect(Array.isArray(updatedCh.body.files)).toBe(true);
+
+    // Web-link icon returns neutral SVG 200 (never 404 console noise)
+    const webLinkIcon = await request(app.getHttpServer())
+      .get('/api/Image/web-link?url=https%3A%2F%2Fexample.com')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(String(webLinkIcon.headers['content-type'] ?? '')).toContain('image/svg+xml');
+    expect(webLinkIcon.text || webLinkIcon.body.toString()).toContain('<svg');
+  });
+
+  it('T-040: Series metadata update syncs SeriesMetadataPeople with ordering, dedupe & partial role safety', async () => {
+    const allAdmin = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    const skyward = allAdmin.body.find((s: any) => s.name === 'Skyward');
+    expect(skyward).toBeTruthy();
+
+    // Update writers (new + existing legacy person + duplicate) and translators, without sending coverArtists
+    await request(app.getHttpServer())
+      .post('/api/Series/metadata')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        seriesMetadata: {
+          seriesId: skyward.id,
+          writerLocked: true,
+          translatorLocked: true,
+          writers: [
+            { id: 0, name: 'Second Author' },
+            { id: 0, name: 'Usui Tomomi' },
+            { id: 0, name: 'Second Author' },
+          ],
+          translators: [{ id: 0, name: 'QA Translator' }],
+        },
+      })
+      .expect(200);
+
+    const afterFirst = await request(app.getHttpServer())
+      .get(`/api/Series/metadata?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(afterFirst.body.writerLocked).toBe(true);
+    expect(afterFirst.body.translatorLocked).toBe(true);
+    expect(afterFirst.body.writers.map((p: any) => p.name)).toEqual(['Second Author', 'Usui Tomomi']);
+    expect(afterFirst.body.translators.map((p: any) => p.name)).toEqual(['QA Translator']);
+
+    // Partial update sending only writers: [] clears writers while keeping translators intact
+    await request(app.getHttpServer())
+      .post('/api/Series/metadata')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        seriesMetadata: {
+          seriesId: skyward.id,
+          writers: [],
+        },
+      })
+      .expect(200);
+
+    const afterSecond = await request(app.getHttpServer())
+      .get(`/api/Series/metadata?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(afterSecond.body.writers).toEqual([]);
+    expect(afterSecond.body.translators.map((p: any) => p.name)).toEqual(['QA Translator']);
+  });
 });

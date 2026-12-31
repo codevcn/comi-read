@@ -10,7 +10,7 @@ export const HAS_METADATA_DEFAULTS: Required<IHasMetadataIds> = {
   malId: 0,
   mangaBakaId: 0,
   hardcoverId: 0,
-  comicVineId: null,
+  comicVineId: '',
   metronId: 0,
   cbrId: 0
 };
@@ -43,16 +43,19 @@ export class EditExternalMetadataFormComponent<T extends IHasMetadataIds> {
   protected readonly subFields = computed(() => {
     const tree = this.field();
 
-    return this.metadataIds.map(key => {
-      const field = tree[key] as FieldTree<unknown>;
-      // [formField] resolves the value type off the input element, so each branch needs the field typed to match
-      return {
-        key,
-        field,
-        numberField: field as FieldTree<number | null>,
-        textField: field as FieldTree<string>,
-      };
-    });
+    return this.metadataIds
+      .map(key => {
+        const field = tree?.[key] as FieldTree<unknown> | undefined;
+        if (!field) return null;
+        // [formField] resolves the value type off the input element, so each branch needs the field typed to match
+        return {
+          key,
+          field,
+          numberField: field as FieldTree<number | null>,
+          textField: field as FieldTree<string>,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
   });
 
   getKeyInputType(key: string) {

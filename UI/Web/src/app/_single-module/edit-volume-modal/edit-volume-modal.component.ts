@@ -116,7 +116,7 @@ export class EditVolumeModalComponent {
     malId: 0,
     hardcoverId: 0,
     metronId: 0,
-    comicVineId: null,
+    comicVineId: '',
     mangaBakaId: 0,
     cbrId: 0
   });
@@ -137,7 +137,7 @@ export class EditVolumeModalComponent {
     const vol = this.volume();
     if (!vol) return [];
 
-    return vol.chapters.flatMap(c => c.files);
+    return (vol.chapters ?? []).flatMap(c => c.files ?? []);
   });
   size = computed(() => {
     return this.files().reduce((sum, v) => sum + v.bytes, 0);
@@ -151,13 +151,13 @@ export class EditVolumeModalComponent {
     effect(() => {
       untracked(() => {
         this.formModel.set({
-          aniListId: this.volume().aniListId,
-          malId: this.volume().malId,
-          hardcoverId: this.volume().hardcoverId,
-          metronId: this.volume().metronId,
-          comicVineId: this.volume().comicVineId,
-          mangaBakaId: this.volume().mangaBakaId,
-          cbrId: this.volume().cbrId,
+          aniListId: this.volume().aniListId ?? 0,
+          malId: this.volume().malId ?? 0,
+          hardcoverId: this.volume().hardcoverId ?? 0,
+          metronId: this.volume().metronId ?? 0,
+          comicVineId: this.volume().comicVineId ?? '',
+          mangaBakaId: this.volume().mangaBakaId ?? 0,
+          cbrId: this.volume().cbrId ?? 0,
         });
       });
     });

@@ -152,7 +152,7 @@ export class EditChapterModalComponent implements OnInit {
     ageRating: AgeRating.Unknown,
     aniListId: 0,
     cbrId: 0,
-    comicVineId: null,
+    comicVineId: '',
     genres: [],
     hardcoverId: 0,
     isbn: '',
@@ -199,9 +199,9 @@ export class EditChapterModalComponent implements OnInit {
   protected readonly tasks = computed(() => this.actionFactoryService.getActionablesForSettingsPage(
     this.actionFactoryService.getChapterActions(this.seriesId(), this.libraryId(), this.libraryType()), blackList));
 
-  protected readonly size = computed(() => this.chapter().files.reduce((sum, v) => sum + v.bytes, 0));
+  protected readonly size = computed(() => (this.chapter().files ?? []).reduce((sum, v) => sum + v.bytes, 0));
 
-  protected readonly weblinks = computed(() => this.chapter().webLinks.split(',').filter(l => l.length > 0));
+  protected readonly weblinks = computed(() => (this.chapter().webLinks ?? '').split(',').filter(l => l.length > 0));
 
 
   constructor() {
@@ -215,22 +215,22 @@ export class EditChapterModalComponent implements OnInit {
   ngOnInit() {
     // Seeded once. A linkedSignal here would wipe in-progress edits whenever chapter() changes
     this.formModel.set({
-      titleName: this.chapter().titleName,
-      sortOrder: Math.max(0, this.chapter().sortOrder),
-      summary: this.chapter().summary || '',
-      language: this.chapter().language,
-      isbn: this.chapter().isbn,
-      ageRating: this.chapter().ageRating,
-      releaseDate: this.chapter().releaseDate !== NULL_DATE ? this.chapter().releaseDate.substring(0, 10) : '',
+      titleName: this.chapter().titleName ?? '',
+      sortOrder: Math.max(0, this.chapter().sortOrder ?? 0),
+      summary: this.chapter().summary ?? '',
+      language: this.chapter().language ?? '',
+      isbn: this.chapter().isbn ?? '',
+      ageRating: this.chapter().ageRating ?? AgeRating.Unknown,
+      releaseDate: this.chapter().releaseDate && this.chapter().releaseDate !== NULL_DATE ? this.chapter().releaseDate.substring(0, 10) : '',
       genres: this.chapter().genres ?? [],
       tags: this.chapter().tags ?? [],
-      aniListId: this.chapter().aniListId,
-      malId: this.chapter().malId,
-      hardcoverId: this.chapter().hardcoverId,
-      metronId: this.chapter().metronId,
-      comicVineId: this.chapter().comicVineId,
-      mangaBakaId: this.chapter().mangaBakaId,
-      cbrId: this.chapter().cbrId,
+      aniListId: this.chapter().aniListId ?? 0,
+      malId: this.chapter().malId ?? 0,
+      hardcoverId: this.chapter().hardcoverId ?? 0,
+      metronId: this.chapter().metronId ?? 0,
+      comicVineId: this.chapter().comicVineId ?? '',
+      mangaBakaId: this.chapter().mangaBakaId ?? 0,
+      cbrId: this.chapter().cbrId ?? 0,
       ...personFieldsFrom(this.chapter()),
     });
 
