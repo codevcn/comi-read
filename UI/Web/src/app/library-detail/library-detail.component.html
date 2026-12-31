@@ -9,7 +9,7 @@
         <h5 subtitle class="subtitle-with-actionables">{{t('common.series-count', {num: pagination.totalItems | number})}} </h5>
       }
       @if (canManageLibrary()) {
-        <button main type="button" class="btn btn-primary btn-sm" (click)="openAddComicModal()">
+        <button actions type="button" class="btn btn-primary btn-sm text-nowrap" (click)="openAddComicModal()">
           <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
           <span>{{t('library-detail.add-comic')}}</span>
         </button>
