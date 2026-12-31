@@ -2,9 +2,9 @@ import gsap from 'gsap';
 import * as THREE from 'three';
 
 export const DEFAULT_READING_ROOM_COVERS: readonly string[] = [
-  'assets/images/landing/cover-webtoon.webp',
-  'assets/images/landing/cover-manga.webp',
-  'assets/images/landing/cover-novel.webp',
+  'assets/images/landing/cover-webtoon.webp?v=2',
+  'assets/images/landing/cover-manga.webp?v=2',
+  'assets/images/landing/cover-novel.webp?v=2',
 ];
 
 export type HeroSceneMode = 'hero' | 'ambient';

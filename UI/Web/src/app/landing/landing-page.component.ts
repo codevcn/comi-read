@@ -84,7 +84,7 @@ const PLATFORM_DOWNLOADS: PlatformDownload[] = [
 const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
   {
     id: 'webtoon',
-    image: 'assets/images/landing/cover-webtoon.webp',
+    image: 'assets/images/landing/cover-webtoon.webp?v=2',
     tagKey: 'hero.vol-2-tag',
     titleKey: 'hero.vol-2-title',
     metaKey: 'hero.vol-2-meta',
@@ -93,7 +93,7 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
   },
   {
     id: 'manga',
-    image: 'assets/images/landing/cover-manga.webp',
+    image: 'assets/images/landing/cover-manga.webp?v=2',
     tagKey: 'hero.vol-1-tag',
     titleKey: 'hero.vol-1-title',
     metaKey: 'hero.vol-1-meta',
@@ -102,7 +102,7 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
   },
   {
     id: 'novel',
-    image: 'assets/images/landing/cover-novel.webp',
+    image: 'assets/images/landing/cover-novel.webp?v=2',
     tagKey: 'hero.vol-3-tag',
     titleKey: 'hero.vol-3-title',
     metaKey: 'hero.vol-3-meta',
