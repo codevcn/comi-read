@@ -5,6 +5,7 @@ import {
   Library,
   LibraryExcludePattern,
   LibraryFileTypeGroup,
+  LibrarySeries,
   MangaFile,
   MediaError,
   Series,
@@ -77,12 +78,19 @@ import {
   ServerStatistics,
   SiteTheme,
 } from './system.entities';
+import {
+  SearchTermDailyMetric,
+  SeriesDailyMetric,
+  SeriesMetricTotals,
+  SeriesReaderDay,
+} from './analytics.entities';
 
 export * from './catalog.entities';
 export * from './metadata.entities';
 export * from './user.entities';
 export * from './reading.entities';
 export * from './system.entities';
+export * from './analytics.entities';
 
 export const ALL_ENTITIES = [
   ImageFile,
@@ -90,6 +98,7 @@ export const ALL_ENTITIES = [
   FolderPath,
   LibraryFileTypeGroup,
   LibraryExcludePattern,
+  LibrarySeries,
   Series,
   Volume,
   Chapter,
@@ -154,4 +163,8 @@ export const ALL_ENTITIES = [
   RefreshToken,
   JobQueueItem,
   ManualMigrationHistory,
+  SeriesDailyMetric,
+  SeriesMetricTotals,
+  SeriesReaderDay,
+  SearchTermDailyMetric,
 ];

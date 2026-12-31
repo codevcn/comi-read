@@ -26,9 +26,9 @@ OPDS / KOReader / Kobo   ──── HTTPS / Key  ───┘          │
 
 ## 2. Backend Module Layout (`server-nest/src/`)
 
-- **Feature modules (`modules/`):** `admin`, `auth`, `catalog`, `health`, `ingest`, `integrations`, `library`, `reader`, `scanner`, `scheduler`.
+- **Feature modules (`modules/`):** `admin`, `analytics`, `auth`, `catalog`, `health`, `ingest`, `integrations`, `library`, `reader`, `scanner`, `scheduler`.
 - **Infrastructure (`infrastructure/`):**
-  - `database/` — TypeORM entities, `database.module.ts` (`synchronize: false`, `migrationsTransactionMode: 'each'`), and explicit migrations (`1700000000001-InitialSchema.ts`, `1700000000002-RoleHierarchyAndLibraryOwner.ts`).
+  - `database/` — TypeORM entities, `database.module.ts` (`synchronize: false`, `migrationsTransactionMode: 'each'`), and explicit migrations (`1700000000001-InitialSchema.ts`, `1700000000002-RoleHierarchyAndLibraryOwner.ts`, `1700000000003-LibraryIsShared.ts`, `1700000000004-AnalyticsMetrics.ts`, `1700000000005-LibrarySeries.ts`).
   - `media/` — `sharp`, `yauzl`, `node-unrar-js`, `tar`, `pdf-lib`, `fast-xml-parser`, `archiver`.
   - `queue/` — Durable SQLite `JobQueueService`.
   - `realtime/` — Strict ASP.NET Core SignalR JSON Protocol v1 gateway.
@@ -61,6 +61,13 @@ OPDS / KOReader / Kobo   ──── HTTPS / Key  ───┘          │
 | `LOG_LEVEL` | `Information` | Server logging verbosity |
 | `OIDC_AUTHORITY` / `OIDC_CLIENT_ID` / `OIDC_SECRET` | *(empty)* | Optional external upstream OIDC client login |
 | `REDIS_URL` | *(unset)* | Reserved optional config slot |
+| `ANALYTICS_DAILY_RETENTION_DAYS` | `365` | Days to retain `SeriesDailyMetric` rows |
+| `ANALYTICS_READER_DAY_RETENTION_DAYS` | `90` | Days to retain `SeriesReaderDay` rows |
+| `ANALYTICS_SEARCH_RETENTION_DAYS` | `90` | Days to retain `SearchTermDailyMetric` rows |
+| `ANALYTICS_FLUSH_INTERVAL_MS` | `15000` | Interval between buffered analytics SQLite flushes |
+| `ANALYTICS_VIEW_DEDUPE_MS` | `1800000` | Per-`(userId, seriesId)` chapter-open view dedupe window |
+| `ANALYTICS_MAX_BUFFER_KEYS` | `5000` | Hard cap on in-memory analytics buffer keys |
+| `ANALYTICS_MAX_VIEW_DEDUPE_KEYS` | `10000` | Hard cap on in-memory view dedupe entries |
 
 ## 4. Persistent Runtime Layout (`<configDir>`)
 

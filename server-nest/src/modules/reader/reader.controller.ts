@@ -37,6 +37,7 @@ import { ImageService } from '../../infrastructure/media/image.service';
 import { SignalRService } from '../../infrastructure/realtime/signalr.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { AccessControlService, AuthenticatedRequest } from '../auth/auth.guards';
+import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 
 @ApiTags('Reader')
 @Controller('api/Reader')
@@ -55,6 +56,7 @@ export class ReaderController {
     private readonly imageService: ImageService,
     private readonly storage: StorageService,
     private readonly signalR: SignalRService,
+    private readonly analytics: AnalyticsCollectorService,
   ) {}
 
   private readonly chapterDimCache = new Map<
@@ -182,6 +184,7 @@ export class ReaderController {
     }
 
     const doublePairs = this.computeDoublePairs(pageDimensions);
+    this.analytics.trackChapterOpen(req.user!.userId, series.id, series.libraryId);
 
     return {
       chapterNumber: chapter.range,
@@ -465,6 +468,8 @@ export class ReaderController {
     let prog = await this.progressRepo.findOne({
       where: { appUserId: req.user!.userId, chapterId: chapter.id },
     });
+    const prevPagesRead = prog?.pagesRead ?? 0;
+    const wasCompleted = chapter.pages > 0 && prevPagesRead >= chapter.pages;
     if (!prog) {
       prog = this.progressRepo.create({
         appUserId: req.user!.userId,
@@ -486,6 +491,15 @@ export class ReaderController {
       prog.lastModifiedUtc = nowIso;
     }
     await this.progressRepo.save(prog);
+    const deltaPages = Math.max(0, clampedPage - prevPagesRead);
+    const newlyCompleted = chapter.pages > 0 && !wasCompleted && clampedPage >= chapter.pages;
+    this.analytics.trackPagesRead(
+      req.user!.userId,
+      chapter.volume.seriesId,
+      chapter.volume.series.libraryId,
+      deltaPages,
+      newlyCompleted,
+    );
 
     this.signalR.sendMessageToUser(
       MessageFactory.UserProgressUpdate,
@@ -513,6 +527,8 @@ export class ReaderController {
     }
     const nowIso = new Date().toISOString();
     let prog = await this.progressRepo.findOne({ where: { appUserId: user!.userId, chapterId: chapter.id } });
+    const prevPagesRead = prog?.pagesRead ?? 0;
+    const wasCompleted = chapter.pages > 0 && prevPagesRead >= chapter.pages;
     if (!prog) {
       prog = this.progressRepo.create({
         appUserId: user!.userId,
@@ -532,6 +548,15 @@ export class ReaderController {
       prog.lastModifiedUtc = nowIso;
     }
     await this.progressRepo.save(prog);
+    const deltaPages = Math.max(0, chapter.pages - prevPagesRead);
+    const newlyCompleted = chapter.pages > 0 && !wasCompleted;
+    this.analytics.trackPagesRead(
+      user!.userId,
+      chapter.volume.seriesId,
+      chapter.volume.series.libraryId,
+      deltaPages,
+      newlyCompleted,
+    );
   }
 
   @Post('mark-chapter-read')

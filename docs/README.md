@@ -22,6 +22,7 @@ Master navigation for **Comi Read**. Current source-of-truth documents are separ
 | [libraries-scanner-reader.md](./features/libraries-scanner-reader.md) | System vs. personal libraries (max `5`), parser/scanner, reader streaming, OPDS/sync routes, SignalR realtime |
 | [ingest-and-desktop-client.md](./features/ingest-and-desktop-client.md) | `/api/ingest/*` chunked upload pipeline, validation, `comiread-cli.exe` / `comiread-gui.exe` (Qt 6 + miniz), OIDC + PKCE |
 | [branding-and-attribution.md](./features/branding-and-attribution.md) | Mascot Manga logo/icon system, brand-kit outputs, and `Original Project → About Kavita` attribution SSOT |
+| [analytics-and-metrics.md](./features/analytics-and-metrics.md) | Non-blocking buffered analytics collector, daily rollups, permanent totals, unique daily readers, anonymous search terms, and retention cleanup |
 
 ### Architecture Decisions (`docs/decisions/`)
 

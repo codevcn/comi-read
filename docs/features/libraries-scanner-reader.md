@@ -14,6 +14,14 @@
   - `copy-settings-from` explicitly preserves `isShared` so copying settings never accidentally exposes a private Admin library.
   - Saving a new library in the modal automatically creates the target directory on disk if it does not yet exist.
   - Unique library names are indexed independently for system libraries (`IX_Library_System_Name`) and per-owner personal libraries (`IX_Library_Owner_Name`).
+- **Virtual `LibrarySeries` (N–N) & Add Comic to Library:**
+  - Migration `1700000000005-LibrarySeries.ts` introduces the `LibrarySeries` join table (`PRIMARY KEY ("libraryId", "seriesId")`, `addedByUserId`, `addedUtc`) backfilled idempotently from existing `Series.libraryId` rows. `Series.libraryId` remains the physical home library for scanner roots, analytics attribution, and disk ownership.
+  - All read/browse/access/search/filter/jump-bar/empty-state/OPDS membership queries resolve through `LibrarySeries` (`AccessControlService.hasAccessToSeries`, `getSeriesIdsInLibraries`, `getSeriesMembershipMap`), while `ScannerService` upserts `(library.id, series.id)` on scan.
+  - **Add Comic endpoints (`LibraryController`, guarded by `Role.Library` + `canManageLibrary`):**
+    - `GET /api/Library/:libraryId/addable-series?pageNumber=1&pageSize=10&query=&seed=` — returns paginated candidates (`Pagination` header), strictly scoped identically for both default list and search: regular users see only their own home libraries (`ownerUserId = userId`, age-rating filtered); Admins see only system/Admin libraries (`ownerUserId IS NULL OR ownerUserId = userId`). Ranked by `SeriesMetricTotals` (`totalViews DESC`, `wantToReadCount DESC`, `searchClicks DESC`) with a deterministic Murmur3 finalizer tie-break on `(seriesId, seed)` for duplicate-free infinite scroll. Already-linked comics remain visible with `alreadyInLibrary: true` (`isHomeLibrary` flag included).
+    - `POST /api/Library/:libraryId/series` (`{ seriesId }`) — idempotently links a comic into the target library (re-checking target manage rights + source scope + age rating) and emits `SeriesAdded`.
+    - `DELETE /api/Library/:libraryId/series/:seriesId` — unlinks a virtually added comic without deleting source files (rejects unlinking the primary home library with `400 Bad Request`) and emits `SeriesRemoved`. Deleting a target library only cascades its virtual link rows.
+  - **Web UI:** `AddComicToLibraryModalComponent` (`ngx-infinite-scroll`, `pageSize = 10`, debounced search, per-open random `seed`, `Added` badge + disabled button on existing entries), **Add Comic** button on `LibraryDetailComponent` (with `canManageLibraryAction` applied to the menu so non-admins cannot see management actions on shared libraries), `Action.AddComicToLibrary`, and contextual `Action.RemoveFromLibrary` on linked series cards.
 - **Media Formats & Parsing:** Supports all 6 Kavita library types (`Manga`, `Comic`, `ComicVine`, `Image`, `Book`, `LightNovel`), decimal/range/special chapter numbering, multilingual volume markers (incl. Thai/Russian/Japanese/Korean), `ComicInfo.xml` precedence, and metadata locks.
 - **Scanner & Folder Watcher:** Durable SQLite-backed `JobQueueService` with single-concurrency `scan` mutex, incremental size+mtime skip, crash recovery, missing-root deletion safeguard, and `chokidar` folder watching (`Automatic`/`FileWatcher`/`Polling`/`Off`, 30s debounce / 10m cap).
 - **Reader & Catalog:** `Reader/image` (CBZ/ZIP via `yauzl`, CBR/RAR via WASM `node-unrar-js`, CBT/tar via `tar`, raw images), `Reader/pdf` (HTTP Range `206` streaming via `pdf-lib`), sanitized EPUB reader (`<script>`/`<iframe>`/inline handlers stripped), reading progress, bookmarks, `DownloadRole`-gated ZIP downloads, smart filters, collections, reading lists (CBL export), ratings, reviews, and annotations.
@@ -33,6 +41,7 @@
 - `server-nest/src/modules/ingest/ingest.service.ts`
 - `server-nest/src/modules/catalog/catalog.controllers.ts` (`StreamController.sidenav`)
 - `server-nest/src/infrastructure/database/migrations/1700000000003-LibraryIsShared.ts`
+- `server-nest/src/infrastructure/database/migrations/1700000000005-LibrarySeries.ts`
 - `server-nest/src/modules/scanner/scanner.service.ts`
 - `server-nest/src/modules/reader/`
 - `server-nest/src/modules/catalog/`
@@ -42,4 +51,5 @@
 - `server-nest/src/infrastructure/realtime/signalr.service.ts`
 - `UI/Web/src/app/admin/manage-library/`
 - `UI/Web/src/app/sidenav/{_components/side-nav,_modals/library-settings-modal}/`
-- `server-nest/test/e2e/{comi-read,community-libraries}.e2e.spec.ts`
+- `UI/Web/src/app/library-detail/` (`_modals/add-comic-to-library-modal/`)
+- `server-nest/test/e2e/{comi-read,community-libraries,library-series}.e2e.spec.ts`

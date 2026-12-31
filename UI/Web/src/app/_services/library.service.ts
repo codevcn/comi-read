@@ -1,11 +1,14 @@
-import {HttpClient, httpResource} from '@angular/common/http';
+import {HttpClient, HttpParams, httpResource} from '@angular/common/http';
 import {DestroyRef, inject, Injectable} from '@angular/core';
 import {of} from 'rxjs';
 import {filter, map, tap} from 'rxjs/operators';
 import {environment} from '../../environments/environment';
 import {JumpKey} from '../_models/jumpbar/jump-key';
+import {AddableSeriesItem} from '../_models/library/addable-series';
 import {Library, LibraryType} from '../_models/library/library';
+import {PaginatedResult} from '../_models/pagination';
 import {DirectoryDto} from '../_models/system/directory-dto';
+import {UtilityService} from '../shared/_services/utility.service';
 import {EVENTS, MessageHubService} from "./message-hub.service";
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {MetadataProvider} from "../_models/kavitaplus/metadata-provider.enum";
@@ -21,6 +24,7 @@ export class LibraryService {
   private readonly httpClient = inject(HttpClient);
   private readonly messageHub = inject(MessageHubService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly utilityService = inject(UtilityService);
 
 
   baseUrl = environment.apiUrl;
@@ -209,6 +213,32 @@ export class LibraryService {
 
   getLibraryTypesWithScrobbleSupport() {
     return this.httpClient.get<LibraryType[]>(this.baseUrl + 'library/scrobble-enabled-libraries')
+  }
+
+  getAddableSeries(libraryId: number, pageNumber: number, pageSize: number, query: string, seed: string) {
+    let params = new HttpParams()
+      .set('pageNumber', String(pageNumber))
+      .set('pageSize', String(pageSize))
+      .set('seed', seed);
+    if (query.trim().length > 0) {
+      params = params.set('query', query.trim());
+    }
+    return this.httpClient
+      .get<AddableSeriesItem[]>(`${this.baseUrl}library/${libraryId}/addable-series`, {observe: 'response', params})
+      .pipe(map((response: any) => this.utilityService.createPaginatedResult(response, new PaginatedResult<AddableSeriesItem[]>())));
+  }
+
+  addSeriesToLibrary(libraryId: number, seriesId: number) {
+    return this.httpClient.post<{ok: boolean; alreadyExists: boolean; libraryId: number; seriesId: number}>(
+      `${this.baseUrl}library/${libraryId}/series`,
+      {seriesId}
+    );
+  }
+
+  removeSeriesFromLibrary(libraryId: number, seriesId: number) {
+    return this.httpClient.delete<{ok: boolean; removed: boolean; libraryId: number; seriesId: number}>(
+      `${this.baseUrl}library/${libraryId}/series/${seriesId}`
+    );
   }
 
 }

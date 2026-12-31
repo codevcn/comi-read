@@ -534,6 +534,9 @@ export class AppUserWantToRead {
   @ManyToOne(() => Series, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'seriesId' })
   series: Series;
+
+  @Column({ type: 'text', default: () => 'CURRENT_TIMESTAMP' })
+  createdUtc: string;
 }
 
 @Entity('AppUserRating')

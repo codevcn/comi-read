@@ -18,6 +18,13 @@ import {Pagination} from '../_models/pagination';
 import {Series} from '../_models/series';
 import {FilterEvent, SeriesSortField} from '../_models/metadata/series-filter';
 import {ActionFactoryService} from '../_services/action-factory.service';
+import {AccountService, Role} from '../_services/account.service';
+import {ModalService} from '../_services/modal.service';
+import {ConfirmService} from '../shared/confirm.service';
+import {ToastrService} from '@openng/ngx-toastr';
+import {Action} from '../_models/actionables/action';
+import {ActionItem} from '../_models/actionables/action-item';
+import {AddComicToLibraryModalComponent} from './_modals/add-comic-to-library-modal/add-comic-to-library-modal.component';
 import {LibraryService} from '../_services/library.service';
 import {EVENTS, MessageHubService} from '../_services/message-hub.service';
 import {SeriesService} from '../_services/series.service';
@@ -33,13 +40,13 @@ import {DecimalPipe} from '@angular/common';
 import {
   SideNavCompanionBarComponent
 } from '../sidenav/_components/side-nav-companion-bar/side-nav-companion-bar.component';
-import {TranslocoDirective} from "@jsverse/transloco";
+import {TranslocoDirective, translate} from "@jsverse/transloco";
 import {FilterV2} from "../_models/metadata/v2/filter-v2";
 import {FilterComparison} from "../_models/metadata/v2/filter-comparison";
 import {SeriesFilterField} from "../_models/metadata/v2/series-filter-field";
 import {CardActionablesComponent} from "../_single-module/card-actionables/card-actionables.component";
 import {LoadingComponent} from "../shared/loading/loading.component";
-import {debounceTime, ReplaySubject, tap} from "rxjs";
+import {debounceTime, EMPTY, filter, from, map, ReplaySubject, switchMap, tap} from "rxjs";
 import {SeriesFilterSettings} from "../metadata-filter/filter-settings";
 import {MetadataService} from "../_services/metadata.service";
 import {ActionResult} from "../_models/actionables/action-result";
@@ -67,6 +74,10 @@ export class LibraryDetailComponent implements OnInit {
   private readonly libraryService = inject(LibraryService);
   private readonly kavitaTitleStrategy = inject(KavitaTitleStrategy);
   private readonly actionFactoryService = inject(ActionFactoryService);
+  private readonly accountService = inject(AccountService);
+  private readonly modalService = inject(ModalService);
+  private readonly confirmService = inject(ConfirmService);
+  private readonly toastr = inject(ToastrService);
   private readonly hubService = inject(MessageHubService);
   private readonly filterUtilityService = inject(FilterUtilitiesService);
   public readonly navService = inject(NavService);
@@ -79,10 +90,49 @@ export class LibraryDetailComponent implements OnInit {
   libraryId = input.required<number>();
   libraryName = computed(() => this.library().name);
 
+  private readonly canManageLibraryAction = (action: ActionItem<Library>, entity: Library | null | undefined, user: { id: number; roles: string[] }) => {
+    if (!action.requiredRoles.includes(Role.Library)) {
+      return true;
+    }
+    if (user.roles.includes(Role.Admin)) return true;
+    return entity?.ownerUserId != null && entity.ownerUserId === user.id;
+  };
+
+  canManageLibrary = computed(() => {
+    const user = this.accountService.currentUser();
+    const lib = this.library();
+    if (!user || !lib) return false;
+    if (user.roles.includes(Role.Admin)) return true;
+    return user.roles.includes(Role.Library) && lib.ownerUserId != null && lib.ownerUserId === user.id;
+  });
+
   series = signal<Series[]>([]);
   loadingSeries = false;
   pagination: Pagination = {currentPage: 0, totalPages: 0, totalItems: 0, itemsPerPage: 0};
-  actions = computed(() => this.actionFactoryService.getLibraryActions());
+  actions = computed(() => this.actionFactoryService.getLibraryActions(this.canManageLibraryAction));
+  removeFromLibraryActions: ActionItem<Series>[] = [
+    {
+      action: Action.RemoveFromLibrary,
+      title: 'remove-from-library',
+      description: 'remove-from-library-tooltip',
+      requiredRoles: [Role.Library],
+      children: [],
+      shouldRender: (_action, entity) =>
+        this.canManageLibrary() && entity != null && entity.libraryId !== this.libraryId(),
+      callback: (action, entity) => {
+        if (!entity) return EMPTY;
+        return from(this.confirmService.confirm(translate('add-comic-modal.confirm-remove', {series: entity.name, library: this.library().name}))).pipe(
+          filter((confirmed) => confirmed),
+          switchMap(() => this.libraryService.removeSeriesFromLibrary(this.libraryId(), entity.id)),
+          tap(() => {
+            this.toastr.success(translate('add-comic-modal.removed-toast', {series: entity.name, library: this.library().name}));
+            this.loadPage();
+          }),
+          map(() => ({action: action.action, entity, effect: 'remove' as const})),
+        );
+      },
+    },
+  ];
   filter: FilterV2<SeriesFilterField> | undefined = undefined;
   filterSettings: SeriesFilterSettings = new SeriesFilterSettings();
   filterOpen: EventEmitter<boolean> = new EventEmitter();
@@ -204,6 +254,20 @@ export class LibraryDetailComponent implements OnInit {
 
   trackByIdentity = (index: number, item: Series) => `${item.id}_${item.name}_${item.localizedName}_${item.pagesRead}`;
 
+  protected openAddComicModal(): void {
+    const modalRef = this.modalService.open(AddComicToLibraryModalComponent, {
+      scrollable: true,
+      size: 'lg',
+      fullscreen: 'sm',
+    });
+    modalRef.setInput('library', this.library());
+    from(modalRef.closed).subscribe((addedCount: number) => {
+      if (addedCount > 0) {
+        this.loadPage();
+      }
+    });
+  }
+
   protected handleActionCallback(event: ActionResult<Library>) {
     switch (event.effect) {
       case 'update':
@@ -211,8 +275,10 @@ export class LibraryDetailComponent implements OnInit {
         this.kavitaTitleStrategy.setFormattedTitle(event.entity.name);
         break;
       case 'remove':
-      case 'reload':
         this.router.navigateByUrl(this.router.url); // TODO: This is a hack until we have an api for non-admin users
+        break;
+      case 'reload':
+        this.loadPage();
         break;
       case 'none':
         break;

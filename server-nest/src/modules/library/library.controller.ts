@@ -11,16 +11,21 @@ import {
   HttpCode,
   Inject,
   NotFoundException,
+  Param,
+  ParseIntPipe,
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Response } from 'express';
 import { In, IsNull, Repository } from 'typeorm';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { MAX_PERSONAL_LIBRARIES_PER_USER, MessageFactory, PolicyConstants } from '../../common/constants';
 import {
+  AgeRating,
   FileTypeGroup,
   FolderWatchMode,
   LibraryType,
@@ -33,13 +38,32 @@ import {
   Library,
   LibraryExcludePattern,
   LibraryFileTypeGroup,
+  LibrarySeries,
   Series,
+  SeriesMetricTotals,
 } from '../../infrastructure/database/entities';
 import { SignalRService } from '../../infrastructure/realtime/signalr.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { setPaginationHeader } from '../catalog/catalog.controllers';
 import { FolderWatchService } from '../scanner/folder-watch.service';
 import { ScannerService } from '../scanner/scanner.service';
+
+function hashSeedToUint32(raw: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function seededRankScore(seriesId: number, seedHash: number): number {
+  let x = (seriesId ^ seedHash ^ 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
+}
 
 function slugifyLibraryName(raw: string): string {
   const slug = raw
@@ -61,7 +85,9 @@ export class LibraryController {
     @InjectRepository(FolderPath) private readonly folderRepo: Repository<FolderPath>,
     @InjectRepository(LibraryFileTypeGroup) private readonly ftRepo: Repository<LibraryFileTypeGroup>,
     @InjectRepository(LibraryExcludePattern) private readonly epRepo: Repository<LibraryExcludePattern>,
+    @InjectRepository(LibrarySeries) private readonly librarySeriesRepo: Repository<LibrarySeries>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
+    @InjectRepository(SeriesMetricTotals) private readonly metricTotalsRepo: Repository<SeriesMetricTotals>,
     @InjectRepository(AppUser) private readonly userRepo: Repository<AppUser>,
     private readonly accessControl: AccessControlService,
     private readonly storage: StorageService,
@@ -184,8 +210,8 @@ export class LibraryController {
   async getEmptyState(@Req() req: AuthenticatedRequest) {
     const ids = await this.accessControl.getAccessibleLibraryIds(req.user!.userId, req.user!.isAdmin);
     if (ids.length === 0) return { hasLibraries: false, hasSeries: false };
-    const seriesCount = await this.seriesRepo.count({ where: { libraryId: In(ids) } });
-    return { hasLibraries: true, hasSeries: seriesCount > 0 };
+    const seriesIds = await this.accessControl.getSeriesIdsInLibraries(ids);
+    return { hasLibraries: true, hasSeries: seriesIds.length > 0 };
   }
 
   @Get('list')
@@ -312,7 +338,10 @@ export class LibraryController {
     if (!(await this.accessControl.hasAccessToLibrary(req.user!.userId, id, req.user!.isAdmin))) {
       return [];
     }
-    const series = await this.seriesRepo.find({ where: { libraryId: id }, select: { name: true, sortName: true } });
+    const seriesIds = await this.accessControl.getSeriesIdsInLibraries([id]);
+    const series = seriesIds.length
+      ? await this.seriesRepo.find({ where: { id: In(seriesIds) }, select: { name: true, sortName: true } })
+      : [];
     const counts = new Map<string, number>();
     for (const s of series) {
       const first = (s.sortName || s.name || '#').charAt(0).toUpperCase();
@@ -707,5 +736,229 @@ export class LibraryController {
     }
     const libs = await this.libraryRepo.find();
     return libs.map((l) => this.watcher.getStatus(l.id));
+  }
+
+  private isSeriesInUserAddableScope(ownerUserId: number | null, userId: number, isAdmin: boolean): boolean {
+    if (isAdmin) {
+      return ownerUserId === null || ownerUserId === userId;
+    }
+    return ownerUserId === userId;
+  }
+
+  @Get(':libraryId/addable-series')
+  @RequireRoles(PolicyConstants.LibraryRole)
+  async getAddableSeries(
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+    @Param('libraryId', ParseIntPipe) libraryId: number,
+    @Query('pageNumber') pageNumber = '1',
+    @Query('pageSize') pageSize = '10',
+    @Query('query') query = '',
+    @Query('seed') seed = '',
+  ) {
+    const userId = req.user!.userId;
+    const isAdmin = req.user!.isAdmin;
+    const targetLib = await this.libraryRepo.findOne({ where: { id: libraryId }, select: { id: true, ownerUserId: true, isShared: true } });
+    if (!targetLib) throw new NotFoundException('Library not found');
+    if (!(await this.accessControl.canManageLibrary(userId, libraryId, isAdmin))) {
+      throw new ForbiddenException('You do not have permission to add comics to this library');
+    }
+
+    const page = Math.max(1, Math.trunc(Number(pageNumber) || 1));
+    const size = Math.max(1, Math.min(50, Math.trunc(Number(pageSize) || 10)));
+    const q = String(query ?? '').trim().toLowerCase();
+    const seedHash = hashSeedToUint32(String(seed || 'default'));
+
+    // Source scope (identical for default list and search):
+    // - Regular user: only series whose home library has ownerUserId = userId
+    // - Admin: only system libraries (ownerUserId IS NULL) or Admin-owned libraries
+    const sourceLibs = isAdmin
+      ? await this.libraryRepo.find({
+          where: [{ ownerUserId: IsNull() }, { ownerUserId: userId }],
+          select: { id: true, name: true, ownerUserId: true },
+        })
+      : await this.libraryRepo.find({
+          where: { ownerUserId: userId },
+          select: { id: true, name: true, ownerUserId: true },
+        });
+    if (sourceLibs.length === 0) {
+      setPaginationHeader(res, page, size, 0);
+      return [];
+    }
+
+    const sourceLibIds = sourceLibs.map((l) => l.id);
+    const libNameMap = new Map(sourceLibs.map((l) => [l.id, l.name]));
+
+    const [allSeries, existingLinks] = await Promise.all([
+      this.seriesRepo.find({
+        where: { libraryId: In(sourceLibIds) },
+        relations: { metadata: true },
+      }),
+      this.librarySeriesRepo.find({
+        where: { libraryId },
+        select: { seriesId: true },
+      }),
+    ]);
+
+    const existingSet = new Set(existingLinks.map((l) => l.seriesId));
+
+    const filtered = allSeries.filter((s) => {
+      if (!isAdmin) {
+        const rating = s.metadata?.ageRating ?? AgeRating.Unknown;
+        if (!this.accessControl.isAgeRatingAllowed(rating, req.user!.ageRestriction, req.user!.ageRestrictionIncludeUnknowns)) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        (s.localizedName ?? '').toLowerCase().includes(q) ||
+        (s.originalName ?? '').toLowerCase().includes(q) ||
+        (s.sortName ?? '').toLowerCase().includes(q)
+      );
+    });
+
+    if (filtered.length === 0) {
+      setPaginationHeader(res, page, size, 0);
+      return [];
+    }
+
+    const totalsRows = await this.metricTotalsRepo.find({
+      where: { seriesId: In(filtered.map((s) => s.id)) },
+    });
+    const totalsMap = new Map(totalsRows.map((t) => [t.seriesId, t]));
+
+    const ranked = filtered
+      .map((s) => {
+        const t = totalsMap.get(s.id);
+        return {
+          seriesId: s.id,
+          name: s.name,
+          localizedName: s.localizedName ?? '',
+          originalName: s.originalName ?? '',
+          format: s.format,
+          pages: s.pages,
+          libraryId: s.libraryId,
+          libraryName: libNameMap.get(s.libraryId) ?? '',
+          totalViews: t?.totalViews ?? 0,
+          wantToReadCount: t?.wantToReadCount ?? 0,
+          searchClicks: t?.searchClicks ?? 0,
+          alreadyInLibrary: existingSet.has(s.id),
+          isHomeLibrary: s.libraryId === libraryId,
+          _tieBreak: seededRankScore(s.id, seedHash),
+        };
+      })
+      .sort((a, b) => {
+        if (b.totalViews !== a.totalViews) return b.totalViews - a.totalViews;
+        if (b.wantToReadCount !== a.wantToReadCount) return b.wantToReadCount - a.wantToReadCount;
+        if (b.searchClicks !== a.searchClicks) return b.searchClicks - a.searchClicks;
+        if (a._tieBreak !== b._tieBreak) return a._tieBreak - b._tieBreak;
+        return a.seriesId - b.seriesId;
+      });
+
+    const total = ranked.length;
+    const paged = ranked.slice((page - 1) * size, page * size).map(({ _tieBreak, ...dto }) => dto);
+    setPaginationHeader(res, page, size, total);
+    return paged;
+  }
+
+  @Post(':libraryId/series')
+  @RequireRoles(PolicyConstants.LibraryRole)
+  @HttpCode(200)
+  async addSeriesToLibrary(
+    @Req() req: AuthenticatedRequest,
+    @Param('libraryId', ParseIntPipe) libraryId: number,
+    @Body() body: { seriesId?: number },
+  ) {
+    const userId = req.user!.userId;
+    const isAdmin = req.user!.isAdmin;
+    const seriesId = Number(body?.seriesId);
+    if (!Number.isInteger(seriesId) || seriesId <= 0) {
+      throw new BadRequestException('Valid seriesId is required');
+    }
+
+    const targetLib = await this.libraryRepo.findOne({ where: { id: libraryId }, select: { id: true, ownerUserId: true } });
+    if (!targetLib) throw new NotFoundException('Library not found');
+    if (!(await this.accessControl.canManageLibrary(userId, libraryId, isAdmin))) {
+      throw new ForbiddenException('You do not have permission to add comics to this library');
+    }
+
+    const series = await this.seriesRepo.findOne({
+      where: { id: seriesId },
+      relations: { library: true, metadata: true },
+    });
+    if (!series) throw new NotFoundException('Series not found');
+
+    const sourceOwnerId = series.library?.ownerUserId ?? null;
+    if (!this.isSeriesInUserAddableScope(sourceOwnerId, userId, isAdmin)) {
+      throw new ForbiddenException(
+        isAdmin
+          ? 'Admin can only add comics from system libraries'
+          : 'You can only add comics from your own libraries',
+      );
+    }
+    if (!isAdmin) {
+      const rating = series.metadata?.ageRating ?? AgeRating.Unknown;
+      if (!this.accessControl.isAgeRatingAllowed(rating, req.user!.ageRestriction, req.user!.ageRestrictionIncludeUnknowns)) {
+        throw new ForbiddenException('Series is restricted by age rating');
+      }
+    }
+
+    const existing = await this.librarySeriesRepo.findOne({ where: { libraryId, seriesId } });
+    if (existing) {
+      return { ok: true, alreadyExists: true, libraryId, seriesId };
+    }
+
+    await this.librarySeriesRepo.save(
+      this.librarySeriesRepo.create({
+        libraryId,
+        seriesId,
+        addedByUserId: userId,
+        addedUtc: new Date().toISOString(),
+      }),
+    );
+
+    await this.signalR.sendMessage(
+      MessageFactory.SeriesAdded,
+      { name: MessageFactory.SeriesAdded, body: { libraryId, seriesId, seriesName: series.name } },
+      false,
+    );
+
+    return { ok: true, alreadyExists: false, libraryId, seriesId };
+  }
+
+  @Delete(':libraryId/series/:seriesId')
+  @RequireRoles(PolicyConstants.LibraryRole)
+  async removeSeriesFromLibrary(
+    @Req() req: AuthenticatedRequest,
+    @Param('libraryId', ParseIntPipe) libraryId: number,
+    @Param('seriesId', ParseIntPipe) seriesId: number,
+  ) {
+    const userId = req.user!.userId;
+    const isAdmin = req.user!.isAdmin;
+
+    const targetLib = await this.libraryRepo.findOne({ where: { id: libraryId }, select: { id: true } });
+    if (!targetLib) throw new NotFoundException('Library not found');
+    if (!(await this.accessControl.canManageLibrary(userId, libraryId, isAdmin))) {
+      throw new ForbiddenException('You do not have permission to manage comics in this library');
+    }
+
+    const series = await this.seriesRepo.findOne({ where: { id: seriesId }, select: { id: true, libraryId: true } });
+    if (!series) throw new NotFoundException('Series not found');
+    if (series.libraryId === libraryId) {
+      throw new BadRequestException('Cannot unlink a comic from its primary library');
+    }
+
+    const res = await this.librarySeriesRepo.delete({ libraryId, seriesId });
+    const removed = (res.affected ?? 0) > 0;
+    if (removed) {
+      await this.signalR.sendMessage(
+        MessageFactory.SeriesRemoved,
+        { name: MessageFactory.SeriesRemoved, body: { libraryId, seriesId } },
+        false,
+      );
+    }
+
+    return { ok: true, removed, libraryId, seriesId };
   }
 }

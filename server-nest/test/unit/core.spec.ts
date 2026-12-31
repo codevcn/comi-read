@@ -11,6 +11,7 @@ import {
   resolveContainedPath,
 } from '../../src/common/path-safety';
 import { isBlockedIp, parseAndValidateRemoteUrl } from '../../src/common/safe-fetch';
+import { normalizeSearchQuery, subtractDaysUtc, toUtcDay } from '../../src/modules/analytics/analytics-collector.service';
 import { ArchiveService } from '../../src/infrastructure/media/archive.service';
 import { KavitaParser } from '../../src/modules/scanner/parser';
 
@@ -207,5 +208,25 @@ describe('SSRF safe-fetch URL and IP validation', () => {
     ]) {
       expect(() => parseAndValidateRemoteUrl(badUrl)).toThrow();
     }
+  });
+});
+
+describe('Analytics collector helpers', () => {
+  it('normalizes valid search terms and rejects empty/short/punctuation-only queries', () => {
+    expect(normalizeSearchQuery('  MURCIÉLAGO   09 ')).toEqual({
+      display: 'MURCIÉLAGO 09',
+      normalized: 'murciélago 09',
+    });
+    expect(normalizeSearchQuery('a')).toBeNull();
+    expect(normalizeSearchQuery('   !!!   ')).toBeNull();
+    expect(normalizeSearchQuery('x'.repeat(81))).toBeNull();
+    expect(normalizeSearchQuery(null)).toBeNull();
+  });
+
+  it('formats UTC day keys and retention cutoffs consistently', () => {
+    const fixed = new Date('2026-12-31T18:00:00.000Z');
+    expect(toUtcDay(fixed)).toBe('2026-12-31');
+    expect(subtractDaysUtc(90, fixed)).toBe('2026-10-02');
+    expect(subtractDaysUtc(365, fixed)).toBe('2025-12-31');
   });
 });

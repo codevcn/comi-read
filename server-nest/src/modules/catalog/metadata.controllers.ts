@@ -23,6 +23,7 @@ import {
   Tag,
 } from '../../infrastructure/database/entities';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 import { toChapterDto } from './catalog.controllers';
 
 @ApiTags('Metadata')
@@ -197,8 +198,10 @@ export class PersonController {
   private async getAuthorizedSeriesIdsForUser(req: AuthenticatedRequest): Promise<Set<number>> {
     const allowedLibs = await this.accessControl.getAccessibleLibraryIds(req.user!.userId, req.user!.isAdmin);
     if (allowedLibs.length === 0) return new Set();
+    const seriesIds = await this.accessControl.getSeriesIdsInLibraries(allowedLibs);
+    if (seriesIds.length === 0) return new Set();
     const rows = await this.seriesRepo.find({
-      where: { libraryId: In(allowedLibs) },
+      where: { id: In(seriesIds) },
       relations: { metadata: true },
     });
     const out = new Set<number>();
@@ -491,16 +494,37 @@ export class RatingController {
   constructor(
     @InjectRepository(AppUserRating) private readonly seriesRatingRepo: Repository<AppUserRating>,
     @InjectRepository(AppUserChapterRating) private readonly chapterRatingRepo: Repository<AppUserChapterRating>,
+    @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
+    private readonly analytics: AnalyticsCollectorService,
   ) {}
 
   @Post('series')
   @HttpCode(200)
   async rateSeries(@Req() req: AuthenticatedRequest, @Body() body: { seriesId: number; userRating: number }) {
-    let r = await this.seriesRatingRepo.findOne({ where: { appUserId: req.user!.userId, seriesId: body.seriesId } });
-    if (!r) r = this.seriesRatingRepo.create({ appUserId: req.user!.userId, seriesId: body.seriesId });
-    r.rating = body.userRating;
+    const seriesId = Number(body.seriesId);
+    const nextRating = Number(body.userRating);
+    let r = await this.seriesRatingRepo.findOne({ where: { appUserId: req.user!.userId, seriesId } });
+    const prevHasBeenRated = Boolean(r?.hasBeenRated);
+    const prevRating = prevHasBeenRated ? Number(r?.rating ?? 0) : 0;
+    const nowIso = new Date().toISOString();
+    if (!r) {
+      r = this.seriesRatingRepo.create({
+        appUserId: req.user!.userId,
+        seriesId,
+        createdUtc: nowIso,
+      });
+    }
+    r.rating = nextRating;
     r.hasBeenRated = true;
+    r.lastModifiedUtc = nowIso;
     await this.seriesRatingRepo.save(r);
+
+    if (Number.isSafeInteger(seriesId) && seriesId > 0 && Number.isFinite(nextRating)) {
+      const series = await this.seriesRepo.findOne({ where: { id: seriesId }, select: { id: true, libraryId: true } });
+      if (series) {
+        this.analytics.trackRatingDelta(series.id, series.libraryId, prevHasBeenRated ? 0 : 1, nextRating - prevRating);
+      }
+    }
     return { ok: true };
   }
 

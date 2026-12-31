@@ -148,7 +148,8 @@ export class OpdsController {
     if (!(await this.accessControl.hasAccessToLibrary(user.userId, lId, user.isAdmin))) {
       throw new ForbiddenException('Access denied');
     }
-    const series = await this.seriesRepo.find({ where: { libraryId: lId }, relations: { metadata: true } });
+    const seriesIds = await this.accessControl.getSeriesIdsInLibraries([lId]);
+    const series = seriesIds.length ? await this.seriesRepo.find({ where: { id: In(seriesIds) }, relations: { metadata: true } }) : [];
     const visible = user.isAdmin
       ? series
       : series.filter((s) => this.accessControl.isAgeRatingAllowed(s.metadata?.ageRating ?? AgeRating.Unknown, user.ageRestriction, user.ageRestrictionIncludeUnknowns));
@@ -164,7 +165,8 @@ export class OpdsController {
   async allSeries(@Param('apiKey') apiKey: string, @Res() res: Response) {
     const user = await this.verifyOpds(apiKey);
     const ids = await this.accessControl.getAccessibleLibraryIds(user.userId, user.isAdmin);
-    const series = ids.length ? await this.seriesRepo.find({ where: { libraryId: In(ids) }, relations: { metadata: true } }) : [];
+    const seriesIds = await this.accessControl.getSeriesIdsInLibraries(ids);
+    const series = seriesIds.length ? await this.seriesRepo.find({ where: { id: In(seriesIds) }, relations: { metadata: true } }) : [];
     const visible = user.isAdmin
       ? series
       : series.filter((s) => this.accessControl.isAgeRatingAllowed(s.metadata?.ageRating ?? AgeRating.Unknown, user.ageRestriction, user.ageRestrictionIncludeUnknowns));
@@ -254,7 +256,8 @@ export class OpdsController {
     const user = await this.verifyOpds(apiKey);
     const q = query.trim().toLowerCase();
     const ids = await this.accessControl.getAccessibleLibraryIds(user.userId, user.isAdmin);
-    const series = ids.length && q ? await this.seriesRepo.find({ where: { libraryId: In(ids) } }) : [];
+    const seriesIds = ids.length && q ? await this.accessControl.getSeriesIdsInLibraries(ids) : [];
+    const series = seriesIds.length ? await this.seriesRepo.find({ where: { id: In(seriesIds) } }) : [];
     const matched = series.filter((s) => s.name.toLowerCase().includes(q));
     const base = `/api/opds/${encodeURIComponent(apiKey)}`;
     const entries = matched.map((s) =>

@@ -256,24 +256,38 @@ export class SeriesController {
     };
   }
 
-  private async getAuthorizedSeries(req: AuthenticatedRequest, libraryIdFilter?: number): Promise<Series[]> {
+  private async getAuthorizedSeriesWithMembership(
+    req: AuthenticatedRequest,
+    libraryIdFilter?: number,
+  ): Promise<{ series: Series[]; membership: Map<number, Set<number>> }> {
     const allowedLibs = await this.accessControl.getAccessibleLibraryIds(req.user!.userId, req.user!.isAdmin);
     const targetLibs = libraryIdFilter ? allowedLibs.filter((id) => id === libraryIdFilter) : allowedLibs;
-    if (targetLibs.length === 0) return [];
+    if (targetLibs.length === 0) return { series: [], membership: new Map() };
+
+    const membership = await this.accessControl.getSeriesMembershipMap(targetLibs);
+    const seriesIds = [...membership.keys()];
+    if (seriesIds.length === 0) return { series: [], membership };
 
     const all = await this.seriesRepo.find({
-      where: { libraryId: In(targetLibs) },
+      where: { id: In(seriesIds) },
       relations: { metadata: { genres: true, tags: true }, library: true },
       order: { sortName: 'ASC', id: 'ASC' },
     });
-    if (req.user!.isAdmin) return all;
-    return all.filter((s) =>
-      this.accessControl.isAgeRatingAllowed(
-        s.metadata?.ageRating ?? AgeRating.Unknown,
-        req.user!.ageRestriction,
-        req.user!.ageRestrictionIncludeUnknowns,
-      ),
-    );
+    const series = req.user!.isAdmin
+      ? all
+      : all.filter((s) =>
+          this.accessControl.isAgeRatingAllowed(
+            s.metadata?.ageRating ?? AgeRating.Unknown,
+            req.user!.ageRestriction,
+            req.user!.ageRestrictionIncludeUnknowns,
+          ),
+        );
+    return { series, membership };
+  }
+
+  private async getAuthorizedSeries(req: AuthenticatedRequest, libraryIdFilter?: number): Promise<Series[]> {
+    const { series } = await this.getAuthorizedSeriesWithMembership(req, libraryIdFilter);
+    return series;
   }
 
   private async getProgressMap(userId: number, seriesIds: number[]): Promise<Map<number, number>> {
@@ -297,7 +311,8 @@ export class SeriesController {
   ) {
     const page = Math.max(1, Number(pageNumber) || 1);
     const size = Math.max(1, Math.min(200, Number(pageSize) || 20));
-    let series = await this.getAuthorizedSeries(req);
+    const { series: authorized, membership } = await this.getAuthorizedSeriesWithMembership(req);
+    let series = authorized;
 
     // Apply basic filter statements if provided
     const statements: Array<{ field: number; comparison: number; value: string }> = body?.statements ?? [];
@@ -307,8 +322,11 @@ export class SeriesController {
       if (st.field === 1 /* SeriesName */) {
         series = series.filter((s) => s.name.toLowerCase().includes(val) || s.localizedName.toLowerCase().includes(val));
       } else if (st.field === 19 /* Libraries */) {
-        const ids = val.split(',').map(Number);
-        series = series.filter((s) => ids.includes(s.libraryId));
+        const ids = val.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+        series = series.filter((s) => {
+          const libSet = membership.get(s.id);
+          return ids.some((id) => Boolean(libSet?.has(id)));
+        });
       } else if (st.field === 11 /* AgeRating */) {
         const ratings = val.split(',').map(Number);
         series = series.filter((s) => ratings.includes(s.metadata?.ageRating ?? AgeRating.Unknown));
@@ -1143,10 +1161,13 @@ export class SearchController {
     const libs = (await this.libraryRepo.find({ where: { id: In(allowedLibs) } }))
       .filter((l) => l.includeInSearch && l.name.toLowerCase().includes(q));
 
-    const allSeries = await this.seriesRepo.find({
-      where: { libraryId: In(allowedLibs) },
-      relations: { metadata: true, library: true },
-    });
+    const allowedSeriesIds = await this.accessControl.getSeriesIdsInLibraries(allowedLibs);
+    const allSeries = allowedSeriesIds.length
+      ? await this.seriesRepo.find({
+          where: { id: In(allowedSeriesIds) },
+          relations: { metadata: true, library: true },
+        })
+      : [];
     const series = allSeries.filter((s) => {
       if (s.library?.includeInSearch === false) return false;
       if (!req.user!.isAdmin && !this.accessControl.isAgeRatingAllowed(s.metadata?.ageRating ?? AgeRating.Unknown, req.user!.ageRestriction, req.user!.ageRestrictionIncludeUnknowns)) {

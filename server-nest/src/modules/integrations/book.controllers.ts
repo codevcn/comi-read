@@ -30,6 +30,7 @@ import {
 } from '../../infrastructure/database/entities';
 import { ArchiveService } from '../../infrastructure/media/archive.service';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 
 function sanitizeBookHtml(html: string): string {
   // Strip active scripts/event handlers for safe EPUB rendering
@@ -46,6 +47,7 @@ export class BookController {
     @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
     private readonly archive: ArchiveService,
     private readonly accessControl: AccessControlService,
+    private readonly analytics: AnalyticsCollectorService,
   ) {}
 
   private async resolveEpub(user: AuthenticatedRequest['user'], chapterId: number) {
@@ -78,6 +80,7 @@ export class BookController {
       bookTitle = meta.title || bookTitle;
       pages = Math.max(1, meta.pageCount);
     }
+    this.analytics.trackChapterOpen(req.user!.userId, ch.volume.seriesId, ch.volume.series.libraryId);
     return {
       bookTitle,
       seriesId: ch.volume.seriesId,

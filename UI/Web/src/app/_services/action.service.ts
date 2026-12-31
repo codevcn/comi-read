@@ -11,6 +11,9 @@ import {ConfirmService} from '../shared/confirm.service';
 import {
   LibrarySettingsModalComponent
 } from '../sidenav/_modals/library-settings-modal/library-settings-modal.component';
+import {
+  AddComicToLibraryModalComponent
+} from '../library-detail/_modals/add-comic-to-library-modal/add-comic-to-library-modal.component';
 import {Chapter} from '../_models/chapter';
 import {Device} from '../_models/device/device';
 import {Library, LibraryType} from '../_models/library/library';
@@ -149,6 +152,19 @@ export class ActionService {
           tap(() => this.toastr.info(translate('toasts.library-deleted', {name: library.name}))),
           map(() => this.fromAction(action, library, 'remove'))
         );
+
+      case Action.AddComicToLibrary: {
+        const modalRef = this.modalService.open(AddComicToLibraryModalComponent, {
+          scrollable: true,
+          size: 'lg',
+          fullscreen: 'sm',
+        });
+        modalRef.setInput('library', library);
+        return from(modalRef.closed).pipe(
+          map((addedCount: number) => this.fromAction(action, library, addedCount > 0 ? 'reload' : 'none')),
+          catchError(() => of(this.fromAction(action, library, 'none')))
+        );
+      }
 
       case Action.Edit: {
         const modalRef = this.modalService.open(LibrarySettingsModalComponent, editModal());

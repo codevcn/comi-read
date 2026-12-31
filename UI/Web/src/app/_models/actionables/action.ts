@@ -126,4 +126,6 @@ export enum Action {
   Navigate = 38,
   AddToDashboard = 39,
   AddToSideNav = 40,
+  AddComicToLibrary = 41,
+  RemoveFromLibrary = 42,
 }

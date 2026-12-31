@@ -8,6 +8,12 @@
       @if (active.fragment === '') {
         <h5 subtitle class="subtitle-with-actionables">{{t('common.series-count', {num: pagination.totalItems | number})}} </h5>
       }
+      @if (canManageLibrary()) {
+        <button main type="button" class="btn btn-primary btn-sm" (click)="openAddComicModal()">
+          <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
+          <span>{{t('library-detail.add-comic')}}</span>
+        </button>
+      }
 
     </app-side-nav-companion-bar>
     <app-loading [absolute]="true" [loading]="bulkLoader" />
@@ -30,7 +36,8 @@
 
         <ng-template #cardItem let-item let-position="idx">
           <app-series-card [series]="item" [suppressLibraryLink]="true" (reload)="loadPage()"
-                           [index]="position" [maxIndex]="series().length" [allowSelection]="true" />
+                           [index]="position" [maxIndex]="series().length" [allowSelection]="true"
+                           [extraActions]="removeFromLibraryActions" />
         </ng-template>
 
         <ng-template #noData>

@@ -7,6 +7,7 @@ import {
   ManyToOne,
   OneToMany,
   OneToOne,
+  PrimaryColumn,
   PrimaryGeneratedColumn,
   JoinColumn,
 } from 'typeorm';
@@ -406,6 +407,35 @@ export class Series {
 
   @OneToMany('AppUserProgress', 'series')
   progress: AppUserProgress[];
+}
+
+@Entity('LibrarySeries')
+@Index('IX_LibrarySeries_SeriesId', ['seriesId'])
+@Index('IX_LibrarySeries_LibraryId_AddedUtc', ['libraryId', 'addedUtc'])
+export class LibrarySeries {
+  @PrimaryColumn({ type: 'integer' })
+  libraryId: number;
+
+  @ManyToOne(() => Library, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'libraryId' })
+  library: Library;
+
+  @PrimaryColumn({ type: 'integer' })
+  seriesId: number;
+
+  @ManyToOne(() => Series, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'seriesId' })
+  series: Series;
+
+  @Column({ type: 'integer', nullable: true })
+  addedByUserId: number | null;
+
+  @ManyToOne('AppUser', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'addedByUserId' })
+  addedByUser: AppUser | null;
+
+  @Column({ type: 'text', default: () => 'CURRENT_TIMESTAMP' })
+  addedUtc: string;
 }
 
 @Entity('Volume')

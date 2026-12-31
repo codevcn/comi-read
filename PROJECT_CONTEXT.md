@@ -41,7 +41,7 @@ comi-read/
 │   ├── src/common/       # `constants.ts`, `enums.ts`, `exceptions.ts`, `pagination.ts`, `password-hasher.ts`, `path-safety.ts`
 │   ├── src/config/       # `app-config.ts` (`AppConfig`, `loadAppConfig`, `ensureRuntimeDirectories`)
 │   ├── src/infrastructure/
-│   │   ├── database/     # `database.module.ts`, `data-source.ts`, `seed.service.ts`, `entities/` (69 entities), `migrations/` (3)
+│   │   ├── database/     # `database.module.ts`, `data-source.ts`, `seed.service.ts`, `entities/` (74 entities), `migrations/` (5)
 │   │   ├── media/        # `archive.service.ts`, `image.service.ts`
 │   │   ├── queue/        # `job-queue.service.ts` (SQLite durable queue)
 │   │   ├── realtime/     # `signalr.service.ts` (ASP.NET Core SignalR JSON v1 over WS + SSE)
@@ -135,13 +135,14 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 | **`realtime`** | `SignalRController` (`hubs/messages`) + `SignalRService` |
 | **Background Services** | `ScannerService`, `FolderWatchService`, `SchedulerService` (`@Cron` at 1AM auth-key check, 2AM library scan, 3AM cleanup; disabled in `NODE_ENV=test`), `JobQueueService`, `StorageService`, `ArchiveService`, `ImageService`, `SeedService` |
 
-### Database Schema (`69` TypeORM Entities, Explicit Migrations)
-- **Entities (`server-nest/src/infrastructure/database/entities/`):** `catalog.entities.ts` (10), `metadata.entities.ts` (14), `user.entities.ts` (28), `reading.entities.ts` (8), `system.entities.ts` (9) -> `ALL_ENTITIES` = **69 entities** in `database.module.ts`.
+### Database Schema (`74` TypeORM Entities, Explicit Migrations)
+- **Entities (`server-nest/src/infrastructure/database/entities/`):** `catalog.entities.ts` (11, incl. `LibrarySeries`), `metadata.entities.ts` (14), `user.entities.ts` (28), `reading.entities.ts` (8), `system.entities.ts` (9), `analytics.entities.ts` (4) -> `ALL_ENTITIES` = **74 entities** in `database.module.ts`.
 - **SQLite Pragmas & Migration Config:** `synchronize: false`, `migrationsRun: true`, `migrationsTransactionMode: 'each'`, `foreign_keys = ON`, `busy_timeout = 5000`, `journal_mode = WAL`, `synchronous = NORMAL`.
 - **Migrations:**
   1. `1700000000001-InitialSchema.ts` — baseline Kavita-compatible SQLite schema (preserving ASP.NET Identity PBKDF2 v2/v3 compatibility).
   2. `1700000000002-RoleHierarchyAndLibraryOwner.ts` — creates `RoleInclusions` DAG table (`CHECK (parentRoleId <> childRoleId)`, `ON DELETE CASCADE`), adds `Library.ownerUserId` (with `transaction = false` to toggle `PRAGMA foreign_keys = OFF` during SQLite table rebuild), and creates separate unique indexes `IX_Library_System_Name` and `IX_Library_Owner_Name`.
-  3. `1700000000003-LibraryIsShared.ts` — adds `Library.isShared` (`boolean NOT NULL DEFAULT 0`) + partial index `IX_Library_Shared` (`WHERE "ownerUserId" IS NULL AND "isShared" = 1`). All 3 migrations are registered in both `database.module.ts` and `data-source.ts`.
+  3. `1700000000003-LibraryIsShared.ts` — adds `Library.isShared` (`boolean NOT NULL DEFAULT 0`) + partial index `IX_Library_Shared` (`WHERE "ownerUserId" IS NULL AND "isShared" = 1`).
+  4. `1700000000004-AnalyticsMetrics.ts` — creates `SeriesDailyMetric`, `SeriesMetricTotals`, `SeriesReaderDay`, `SearchTermDailyMetric` and idempotently adds `AppUserWantToRead.createdUtc`. All 4 migrations are registered in both `database.module.ts` and `data-source.ts`.
 - **CRITICAL TypeORM + `better-sqlite3` `jsonTransformer` Quirk:** Entities storing JSON arrays (e.g. `AppUserReadingProfile.seriesIds`, `libraryIds`, `deviceIds`) with `jsonTransformer([])` can have a 1-element array `[1]` mutated into scalar `1` on the object returned by `repo.save()`, even though SQLite writes `"[1]"`. Always reload after `.save()` (see `saveAndReload()` in [reading-profile.controller.ts](server-nest/src/modules/reader/reading-profile.controller.ts)) and normalize arrays defensively in `toDto()`.
 
 ### Domain Rules & Behavioral Invariants

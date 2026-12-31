@@ -5,6 +5,7 @@
 ## Data Stored by Default (Local to the Server)
 
 - **User accounts:** Username, email (optional/operator-managed), PBKDF2 password hash, roles, reading preferences, avatars (`<configDir>/covers/`), API AuthKeys, and reading progress/bookmarks/ratings/reviews/annotations inside SQLite (`<configDir>/comi-read.db`).
+- **Internal usage rollups (local only):** Aggregated per-series daily counters (`SeriesDailyMetric`), permanent lifetime totals (`SeriesMetricTotals`), short-lived daily unique reader sets (`SeriesReaderDay`, pruned after `90` days by default), and anonymous submitted/clicked search terms (`SearchTermDailyMetric`, no `appUserId` stored, pruned after `90` days by default). Daily per-series rows are pruned after `365` days by default without reducing lifetime totals. See [docs/features/analytics-and-metrics.md](docs/features/analytics-and-metrics.md).
 - **Library media:** Comics, manga, books, EPUBs, PDFs, and generated cover/thumbnail caches inside configured library roots and `<configDir>/cache/`.
 - **Ingest staging:** Temporary chunked upload files under `<configDir>/staging/` (sessions expire after 24 hours).
 - **Desktop client (`comiread-cli` / `comiread-gui`):** Stores server URL and non-secret profile preferences via `QSettings` (`ComiRead/ComiReadClient`), and stores auth tokens in **Windows Credential Manager** on Windows (`ComiRead/Client/<profile>`).

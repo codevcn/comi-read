@@ -6,6 +6,7 @@ import { TaskSchedulerConstants } from '../../common/constants';
 import { AppUserAuthKey } from '../../infrastructure/database/entities';
 import { JobQueueService } from '../../infrastructure/queue/job-queue.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
+import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 import { ScannerService } from '../scanner/scanner.service';
 
 @Injectable()
@@ -17,13 +18,17 @@ export class SchedulerService implements OnModuleInit {
     private readonly jobQueue: JobQueueService,
     private readonly storage: StorageService,
     private readonly scanner: ScannerService,
+    private readonly analytics: AnalyticsCollectorService,
   ) {}
 
   onModuleInit(): void {
     this.jobQueue.registerHandler('system.cleanup', async () => {
       await this.storage.clearDirectory(this.storage.tempDir);
       await this.jobQueue.cleanupOldCompleted(7);
-      this.logger.log('Scheduled cleanup finished');
+      const pruned = await this.analytics.cleanupExpired();
+      this.logger.log(
+        `Scheduled cleanup finished (analytics pruned: daily=${pruned.dailyDeleted}, readerDay=${pruned.readerDeleted}, search=${pruned.searchDeleted})`,
+      );
     });
     this.jobQueue.registerHandler('system.auth-key-expiration', async () => {
       const nowIso = new Date().toISOString();

@@ -1,0 +1,127 @@
+.modal-subtitle {
+  margin-top: 0.15rem;
+}
+
+.add-comic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: min(60vh, 460px);
+  min-height: 220px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.add-comic-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  text-align: center;
+  padding: 1.5rem;
+}
+
+.add-comic-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.5rem;
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  &.is-added {
+    opacity: 0.85;
+  }
+}
+
+.add-comic-cover {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 64px;
+  border-radius: 0.3rem;
+  overflow: hidden;
+  background-color: rgba(0, 0, 0, 0.25);
+}
+
+.add-comic-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.add-comic-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.add-comic-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+.add-comic-format {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  background-color: rgba(74, 198, 148, 0.18);
+  color: #8be5c0;
+}
+
+.add-comic-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.65);
+  min-width: 0;
+}
+
+.add-comic-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.add-comic-added-badge {
+  background-color: rgba(74, 198, 148, 0.18);
+  color: #4ac694;
+  font-weight: 600;
+  padding: 0.35rem 0.55rem;
+}
+
+.add-comic-footer-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 575.98px) {
+  .add-comic-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .add-comic-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 0.2rem;
+  }
+}

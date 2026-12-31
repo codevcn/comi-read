@@ -16,6 +16,7 @@ import {
   Series,
 } from '../../infrastructure/database/entities';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 
 @ApiTags('Collection')
 @Controller('api/Collection')
@@ -510,6 +511,7 @@ export class WantToReadController {
     @InjectRepository(AppUserWantToRead) private readonly wtrRepo: Repository<AppUserWantToRead>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
     private readonly accessControl: AccessControlService,
+    private readonly analytics: AnalyticsCollectorService,
   ) {}
 
   @Get()
@@ -547,9 +549,21 @@ export class WantToReadController {
   @HttpCode(200)
   async addSeries(@Req() req: AuthenticatedRequest, @Body() body: { seriesIds: number[] }) {
     for (const sId of body.seriesIds ?? []) {
-      if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, sId, req.user))) continue;
-      const exists = await this.wtrRepo.findOne({ where: { appUserId: req.user!.userId, seriesId: sId } });
-      if (!exists) await this.wtrRepo.save(this.wtrRepo.create({ appUserId: req.user!.userId, seriesId: sId }));
+      const id = Number(sId);
+      if (!Number.isSafeInteger(id) || id <= 0) continue;
+      if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, id, req.user))) continue;
+      const exists = await this.wtrRepo.findOne({ where: { appUserId: req.user!.userId, seriesId: id } });
+      if (!exists) {
+        await this.wtrRepo.save(
+          this.wtrRepo.create({
+            appUserId: req.user!.userId,
+            seriesId: id,
+            createdUtc: new Date().toISOString(),
+          }),
+        );
+        const s = await this.seriesRepo.findOne({ where: { id }, select: { id: true, libraryId: true } });
+        if (s) this.analytics.trackWantToReadDelta(s.id, s.libraryId, 1);
+      }
     }
     return { ok: true };
   }
@@ -557,8 +571,18 @@ export class WantToReadController {
   @Post('remove-series')
   @HttpCode(200)
   async removeSeries(@Req() req: AuthenticatedRequest, @Body() body: { seriesIds: number[] }) {
-    if (body.seriesIds?.length) {
-      await this.wtrRepo.delete({ appUserId: req.user!.userId, seriesId: In(body.seriesIds) });
+    const ids = (body.seriesIds ?? []).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (ids.length) {
+      const existing = await this.wtrRepo.find({
+        where: { appUserId: req.user!.userId, seriesId: In(ids) },
+        relations: { series: true },
+      });
+      await this.wtrRepo.delete({ appUserId: req.user!.userId, seriesId: In(ids) });
+      for (const row of existing) {
+        if (row.series) {
+          this.analytics.trackWantToReadDelta(row.seriesId, row.series.libraryId, -1);
+        }
+      }
     }
     return { ok: true };
   }

@@ -26,6 +26,7 @@ import {
   Genre,
   ImageFile,
   Library,
+  LibrarySeries,
   MangaFile,
   MediaError,
   Person,
@@ -75,6 +76,7 @@ export class ScannerService implements OnModuleInit {
 
   constructor(
     @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
+    @InjectRepository(LibrarySeries) private readonly librarySeriesRepo: Repository<LibrarySeries>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
     @InjectRepository(Volume) private readonly volumeRepo: Repository<Volume>,
     @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
@@ -431,6 +433,15 @@ export class ScannerService implements OnModuleInit {
         series.lastModifiedUtc = nowIso;
         await this.seriesRepo.save(series);
       }
+
+      // Ensure physical home library link exists in LibrarySeries (idempotent)
+      await this.librarySeriesRepo
+        .createQueryBuilder()
+        .insert()
+        .into(LibrarySeries)
+        .values({ libraryId: library.id, seriesId: series.id, addedByUserId: null, addedUtc: nowIso })
+        .orIgnore()
+        .execute();
 
       // Group items by volume then chapter
       for (const item of items) {

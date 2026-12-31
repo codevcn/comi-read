@@ -625,7 +625,7 @@ export class LibrarySettingsModalComponent implements OnInit {
   })
 
   getTasks() {
-    const blackList = [Action.Edit];
+    const blackList = [Action.Edit, Action.AddComicToLibrary];
     return this.actionFactoryService.getActionablesForSettingsPage(this.actionFactoryService.getLibraryActions(), blackList);
   }
 

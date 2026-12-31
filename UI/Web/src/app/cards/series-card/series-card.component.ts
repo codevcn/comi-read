@@ -3,6 +3,8 @@ import {Router} from '@angular/router';
 import {FormsModule} from "@angular/forms";
 import {EntityCardComponent} from "../entity-card/entity-card.component";
 import {CardConfigFactory} from "../../_services/card-config-factory.service";
+import {ActionFactoryService} from "../../_services/action-factory.service";
+import {ActionItem} from "../../_models/actionables/action-item";
 import {Series} from "../../_models/series";
 import {RelationKind} from "../../_models/series-detail/relation-kind";
 import {CardEntity, CardEntityFactory} from "../../_models/card/card-entity";
@@ -26,6 +28,7 @@ export class SeriesCardComponent {
   private readonly router = inject(Router);
   private readonly drawerService = inject(DrawerService);
   private readonly configFactory = inject(CardConfigFactory);
+  private readonly actionFactory = inject(ActionFactoryService);
   private readonly recommendationSourcePipe = inject(RecommendationSourcePipe);
 
   series = input.required<Series>();
@@ -40,6 +43,7 @@ export class SeriesCardComponent {
   recommendedBySeriesId = input<number>(0);
   index = input<number>(0);
   maxIndex = input<number>(1);
+  extraActions = input<ActionItem<Series>[]>([]);
 
   reload = output<number>();
   dataChanged = output<Series>();
@@ -63,10 +67,14 @@ export class SeriesCardComponent {
   });
 
   config = computed(() => {
+    const extra = this.extraActions();
     return this.configFactory.forSeries({
       overrides: {
         allowSelection: this.allowSelection(),
         clickFunc: this.handleClick.bind(this),
+        ...(extra.length > 0
+          ? { actionableFunc: () => [...this.actionFactory.getSeriesActions(undefined, this.isOnDeckSignal()), ...extra] }
+          : {}),
         overlayBadgeFunc: (_, wrapper) => {
           const source = (wrapper as SeriesCardEntity).recommendationSource;
           return source ? this.recommendationSourcePipe.transform(source) : null;

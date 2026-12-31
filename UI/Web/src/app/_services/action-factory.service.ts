@@ -297,6 +297,16 @@ export class ActionFactoryService {
   private _resetActions() {
     this.libraryActions = [
       {
+        action: Action.AddComicToLibrary,
+        title: 'add-comic-to-library',
+        description: 'add-comic-to-library-tooltip',
+
+        callback: this.dummyCallback,
+        shouldRender: this.dummyShouldRender,
+        requiredRoles: [Role.Library],
+        children: [],
+      },
+      {
         action: Action.Scan,
         title: 'scan-library',
         description: 'scan-library-tooltip',

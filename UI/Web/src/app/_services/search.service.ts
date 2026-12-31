@@ -32,4 +32,13 @@ export class SearchService {
   getChaptersBySeries(seriesId: number) {
     return this.httpClient.get<Chapter[]>(this.baseUrl + 'search/chapters-by-series?seriesId=' + seriesId);
   }
+
+  /**
+   * Fire-and-forget search telemetry: only call on explicit submit (Enter) or series selection.
+   */
+  recordSearchEvent(payload: { query?: string; seriesId?: number; resultCount?: number }): void {
+    this.httpClient
+      .post<void>(this.baseUrl + 'analytics/search-event', payload)
+      .subscribe({ error: () => {} });
+  }
 }

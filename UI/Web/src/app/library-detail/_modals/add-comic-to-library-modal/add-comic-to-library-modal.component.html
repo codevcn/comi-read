@@ -1,0 +1,142 @@
+<ng-container *transloco="let t; prefix: 'add-comic-modal'">
+  <div class="modal-header">
+    <div class="min-w-0">
+      <h4 class="modal-title text-truncate" id="add-comic-modal-title" [title]="library().name">
+        {{ t('title', {library: library().name}) }}
+      </h4>
+      <p class="modal-subtitle mb-0 text-muted small">
+        {{ isAdmin() ? t('scope-hint-admin') : t('scope-hint-user') }}
+      </p>
+    </div>
+    <button type="button" class="btn-close ms-2" [attr.aria-label]="t('close')" (click)="close()"></button>
+  </div>
+
+  <div class="modal-body d-flex flex-column gap-3">
+    <div class="input-group add-comic-search">
+      <span class="input-group-text" aria-hidden="true">
+        <i class="fa-solid fa-magnifying-glass"></i>
+      </span>
+      <input
+        type="search"
+        class="form-control"
+        [ngModel]="searchTerm()"
+        (ngModelChange)="onSearchChange($event)"
+        [placeholder]="t('search-placeholder')"
+        [attr.aria-label]="t('search-placeholder')"
+      />
+      @if (searchTerm().trim().length > 0) {
+        <button type="button" class="btn btn-outline-secondary" (click)="clearSearch()" [attr.aria-label]="t('clear-search')">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      }
+    </div>
+
+    <div
+      class="add-comic-list"
+      infiniteScroll
+      [infiniteScrollDistance]="2"
+      [infiniteScrollThrottle]="150"
+      [scrollWindow]="false"
+      (scrolled)="loadNextPage()"
+    >
+      @if (loadingInitial()) {
+        <div class="add-comic-state text-muted">
+          <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+          <span>{{ t('loading') }}</span>
+        </div>
+      } @else if (isEmpty()) {
+        <div class="add-comic-state text-muted">
+          <i class="fa-solid fa-book-open fa-lg mb-2" aria-hidden="true"></i>
+          <span>{{ searchTerm().trim().length > 0 ? t('empty-search') : t('empty') }}</span>
+        </div>
+      } @else {
+        @for (item of items(); track item.seriesId) {
+          <div class="add-comic-row" [class.is-added]="item.alreadyInLibrary">
+            <div class="add-comic-cover">
+              <app-image
+                [imageUrl]="imageService.getSeriesCoverImage(item.seriesId)"
+                [width]="'44px'"
+                [height]="'64px'"
+                objectFit="cover"
+                [processEvents]="false"
+              />
+            </div>
+
+            <div class="add-comic-info">
+              <div class="add-comic-title-row">
+                <strong class="add-comic-title" [title]="item.name">{{ item.name }}</strong>
+                <span class="badge add-comic-format">{{ item.format | mangaFormat }}</span>
+              </div>
+
+              <div class="add-comic-meta">
+                @if (item.libraryName) {
+                  <span class="text-truncate" [title]="item.libraryName">
+                    <i class="fa-regular fa-folder me-1" aria-hidden="true"></i>{{ item.libraryName }}
+                  </span>
+                }
+                @if (item.totalViews > 0) {
+                  <span>
+                    <i class="fa-regular fa-eye me-1" aria-hidden="true"></i>{{ item.totalViews | number }} {{ t('views') }}
+                  </span>
+                }
+                @if (item.wantToReadCount > 0) {
+                  <span>
+                    <i class="fa-regular fa-star me-1" aria-hidden="true"></i>{{ item.wantToReadCount | number }} {{ t('stars') }}
+                  </span>
+                }
+                @if (item.searchClicks > 0) {
+                  <span>
+                    <i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>{{ item.searchClicks | number }} {{ t('searches') }}
+                  </span>
+                }
+              </div>
+            </div>
+
+            <div class="add-comic-actions">
+              @if (item.alreadyInLibrary) {
+                <span class="badge add-comic-added-badge">
+                  <i class="fa-solid fa-check me-1" aria-hidden="true"></i>{{ t('added-badge') }}
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled>
+                  {{ t('add-button') }}
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  [disabled]="addingIds().has(item.seriesId)"
+                  (click)="addSeries(item)"
+                >
+                  @if (addingIds().has(item.seriesId)) {
+                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                  } @else {
+                    <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
+                  }
+                  {{ t('add-button') }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (loadingMore()) {
+          <div class="add-comic-footer-loader text-muted">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            <span>{{ t('loading-more') }}</span>
+          </div>
+        }
+      }
+    </div>
+  </div>
+
+  <div class="modal-footer d-flex justify-content-between align-items-center">
+    <span class="small text-muted">
+      @if (totalItems() > 0) {
+        {{ t('showing-count', {shown: items().length, total: totalItems()}) }}
+      }
+    </span>
+    <button type="button" class="btn btn-secondary" (click)="close()">
+      {{ t('close') }}
+    </button>
+  </div>
+</ng-container>

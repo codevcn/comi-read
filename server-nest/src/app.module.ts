@@ -47,6 +47,8 @@ import {
   ReviewController,
 } from './modules/catalog/metadata.controllers';
 import { HealthController, LocaleController } from './modules/health/health.controller';
+import { AnalyticsCollectorService } from './modules/analytics/analytics-collector.service';
+import { AnalyticsController } from './modules/analytics/analytics.controller';
 import { IngestAuthController, WellKnownOidcController } from './modules/ingest/ingest-auth.controller';
 import { IngestAuthService } from './modules/ingest/ingest-auth.service';
 import { IngestController } from './modules/ingest/ingest.controller';
@@ -133,6 +135,7 @@ export class AppModule implements OnModuleInit {
       controllers: [
         HealthController,
         LocaleController,
+        AnalyticsController,
         AdminController,
         ActivityController,
         PanelsController,
@@ -195,6 +198,7 @@ export class AppModule implements OnModuleInit {
         ImageService,
         JobQueueService,
         SignalRService,
+        AnalyticsCollectorService,
         AuthService,
         RoleHierarchyService,
         AccessControlService,
@@ -212,6 +216,7 @@ export class AppModule implements OnModuleInit {
         ImageService,
         JobQueueService,
         SignalRService,
+        AnalyticsCollectorService,
         AuthService,
         RoleHierarchyService,
         AccessControlService,

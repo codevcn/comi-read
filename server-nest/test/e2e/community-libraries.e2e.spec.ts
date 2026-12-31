@@ -10,7 +10,7 @@ import { Repository } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { AgeRating, LibraryType, SideNavStreamType } from '../../src/common/enums';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
-import { AppUser, Series, SeriesMetadata } from '../../src/infrastructure/database/entities';
+import { AppUser, LibrarySeries, Series, SeriesMetadata } from '../../src/infrastructure/database/entities';
 import { AccessControlService } from '../../src/modules/auth/auth.guards';
 
 describe('CR-11 Shared / Community Libraries E2E', () => {
@@ -307,6 +307,7 @@ describe('CR-11 Shared / Community Libraries E2E', () => {
 
     // Age restriction still filters content inside Community Manga
     const seriesRepo = app.get<Repository<Series>>(getRepositoryToken(Series));
+    const libSeriesRepo = app.get<Repository<LibrarySeries>>(getRepositoryToken(LibrarySeries));
     const metaRepo = app.get<Repository<SeriesMetadata>>(getRepositoryToken(SeriesMetadata));
     const userRepo = app.get<Repository<AppUser>>(getRepositoryToken(AppUser));
     const accessControl = app.get<AccessControlService>(AccessControlService);
@@ -320,6 +321,14 @@ describe('CR-11 Shared / Community Libraries E2E', () => {
         normalizedOriginalName: 'mature series',
         libraryId: communityLibId,
         folderPath: path.join(librariesRoot, 'community-lib', 'mature'),
+      }),
+    );
+    await libSeriesRepo.save(
+      libSeriesRepo.create({
+        libraryId: communityLibId,
+        seriesId: matureSeries.id,
+        addedByUserId: null,
+        addedUtc: new Date().toISOString(),
       }),
     );
     await metaRepo.save(

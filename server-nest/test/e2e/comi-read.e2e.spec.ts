@@ -12,6 +12,7 @@ import request from 'supertest';
 import WebSocket from 'ws';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
+import { AnalyticsCollectorService } from '../../src/modules/analytics/analytics-collector.service';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
 import { AgeRating, LibraryType, PersonRole, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
 import { Person, PersonAlias, SeriesMetadata, SeriesMetadataPeople } from '../../src/infrastructure/database/entities';
@@ -1093,5 +1094,171 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
       .get('/api/Image/cover-upload?filename=does-not-exist.png')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(404);
+  });
+
+  it('T-042: Analytics collector buffers views/pages/WTR/ratings/search, flushes atomically & prunes without lowering totals', async () => {
+    const collector = app.get(AnalyticsCollectorService);
+    const ds = app.get(DataSource);
+
+    const allAdmin = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    const skyward = allAdmin.body.find((s: any) => s.name === 'Skyward');
+    const noir = allAdmin.body.find((s: any) => s.name === 'Noir');
+    expect(skyward).toBeTruthy();
+    expect(noir).toBeTruthy();
+
+    const volsRes = await request(app.getHttpServer())
+      .get(`/api/Series/volumes?seriesId=${skyward.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const ch = volsRes.body[0].chapters[0];
+    expect(ch).toBeTruthy();
+
+    // Flush any buffered metrics left by earlier tests in this shared E2E app instance and snapshot baselines
+    await collector.flush();
+    const [baseDaily] = await ds.query(`SELECT * FROM "SeriesDailyMetric" WHERE "seriesId" = ?`, [skyward.id]);
+    const [baseTotals] = await ds.query(`SELECT * FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [skyward.id]);
+    const baseNoirTotals = await ds.query(`SELECT * FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [noir.id]);
+    const baseReaders = await ds.query(`SELECT * FROM "SeriesReaderDay" WHERE "seriesId" = ?`, [skyward.id]);
+    const baseViews = Number(baseDaily?.views ?? 0);
+    const basePages = Number(baseDaily?.pagesRead ?? 0);
+    const baseWtrAdds = Number(baseDaily?.wantToReadAdds ?? 0);
+    const baseRatingCount = Number(baseDaily?.ratingCount ?? 0);
+    const baseRatingSum = Number(baseDaily?.ratingSum ?? 0);
+    const baseClicks = Number(baseDaily?.searchClicks ?? 0);
+    const baseTotalViews = Number(baseTotals?.totalViews ?? 0);
+    const baseTotalPages = Number(baseTotals?.totalPagesRead ?? 0);
+    const baseNoirClicks = Number(baseNoirTotals[0]?.searchClicks ?? 0);
+
+    // Ensure progress for admin starts from 0 before testing positive page delta + rewind
+    await request(app.getHttpServer())
+      .post('/api/Reader/mark-unread')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seriesId: skyward.id })
+      .expect(200);
+
+    // 1. Opening chapter twice inside dedupe window (using userToken, which has not opened Skyward yet)
+    //    increments view only once & tracks reader day once
+    await request(app.getHttpServer())
+      .get(`/api/Reader/chapter-info?chapterId=${ch.id}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/Reader/chapter-info?chapterId=${ch.id}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+
+    // 2. Saving progress tracks positive page delta only (rewind does not subtract)
+    await request(app.getHttpServer())
+      .post('/api/Reader/progress')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ chapterId: ch.id, seriesId: skyward.id, volumeId: ch.volumeId, pageNum: 1 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/Reader/progress')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ chapterId: ch.id, seriesId: skyward.id, volumeId: ch.volumeId, pageNum: 0 })
+      .expect(200);
+
+    // 3. Want-to-read persists createdUtc and tracks add/remove deltas
+    await request(app.getHttpServer())
+      .post('/api/want-to-read/add-series')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seriesIds: [skyward.id] })
+      .expect(200);
+    const wtrRows = await ds.query(
+      `SELECT "createdUtc" FROM "AppUserWantToRead" WHERE "seriesId" = ?`,
+      [skyward.id],
+    );
+    expect(wtrRows.length).toBe(1);
+    expect(wtrRows[0].createdUtc).toBeTruthy();
+
+    // 4. Rating tracks first rating as count+1, subsequent update as count+0 with sum delta
+    await request(app.getHttpServer())
+      .post('/api/Rating/series')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seriesId: skyward.id, userRating: 4 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/Rating/series')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seriesId: skyward.id, userRating: 5 })
+      .expect(200);
+
+    // 5. Search endpoint (typeahead) must NOT record keywords; explicit search-event does (with ACL guard on seriesId)
+    await request(app.getHttpServer())
+      .get('/api/Search/search?queryString=TypedOnlyNotSubmitted')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/Analytics/search-event')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ query: '  Skyward  ', seriesId: skyward.id, resultCount: 1 })
+      .expect(204);
+    await request(app.getHttpServer())
+      .post('/api/Analytics/search-event')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ query: 'Missing Manga', resultCount: 0 })
+      .expect(204);
+    // Restricted user attempting to send a click for inaccessible series Noir must NOT increment Noir searchClicks
+    await request(app.getHttpServer())
+      .post('/api/Analytics/search-event')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ query: 'Noir', seriesId: noir.id, resultCount: 1 })
+      .expect(204);
+
+    await collector.flush();
+
+    const [daily] = await ds.query(`SELECT * FROM "SeriesDailyMetric" WHERE "seriesId" = ?`, [skyward.id]);
+    expect(daily).toBeTruthy();
+    expect(daily.libraryId).toBe(skyward.libraryId);
+    expect(daily.views - baseViews).toBe(1);
+    expect(daily.pagesRead - basePages).toBe(1);
+    expect(daily.wantToReadAdds - baseWtrAdds).toBe(1);
+    expect(daily.ratingCount - baseRatingCount).toBe(1);
+    expect(daily.ratingSum - baseRatingSum).toBe(5);
+    expect(daily.searchClicks - baseClicks).toBe(1);
+
+    const [totals] = await ds.query(`SELECT * FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [skyward.id]);
+    expect(totals.totalViews - baseTotalViews).toBe(1);
+    expect(totals.totalPagesRead - baseTotalPages).toBe(1);
+    expect(totals.wantToReadCount).toBeGreaterThanOrEqual(1);
+    expect(totals.searchClicks - baseClicks).toBe(1);
+
+    const noirTotals = await ds.query(`SELECT * FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [noir.id]);
+    expect(Number(noirTotals[0]?.searchClicks ?? 0)).toBe(baseNoirClicks);
+
+    const readers = await ds.query(`SELECT * FROM "SeriesReaderDay" WHERE "seriesId" = ?`, [skyward.id]);
+    expect(readers.length).toBeGreaterThanOrEqual(Math.max(1, baseReaders.length));
+
+    const terms = await ds.query(`SELECT "normalizedQuery", "searchCount", "zeroResultCount" FROM "SearchTermDailyMetric"`);
+    expect(terms.some((t: any) => t.normalizedQuery === 'typedonlynotsubmitted')).toBe(false);
+    expect(terms.find((t: any) => t.normalizedQuery === 'skyward')?.searchCount).toBe(1);
+    expect(terms.find((t: any) => t.normalizedQuery === 'missing manga')?.zeroResultCount).toBe(1);
+
+    // 6. Retention pruning removes expired daily/reader/search rows without reducing SeriesMetricTotals
+    const oldDay = '2020-01-01';
+    await ds.query(
+      `INSERT INTO "SeriesDailyMetric" ("dayUtc", "seriesId", "libraryId", "views") VALUES (?, ?, ?, 500)`,
+      [oldDay, skyward.id, skyward.libraryId],
+    );
+    await ds.query(
+      `INSERT INTO "SeriesReaderDay" ("dayUtc", "seriesId", "appUserId", "libraryId") VALUES (?, ?, 1, ?)`,
+      [oldDay, skyward.id, skyward.libraryId],
+    );
+    await ds.query(
+      `INSERT INTO "SearchTermDailyMetric" ("dayUtc", "normalizedQuery", "displayQuery", "searchCount") VALUES (?, 'old query', 'old query', 9)`,
+      [oldDay],
+    );
+    const pruned = await collector.cleanupExpired();
+    expect(pruned.dailyDeleted).toBe(1);
+    expect(pruned.readerDeleted).toBe(1);
+    expect(pruned.searchDeleted).toBe(1);
+
+    const [totalsAfterPrune] = await ds.query(`SELECT "totalViews" FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [skyward.id]);
+    expect(totalsAfterPrune.totalViews).toBe(totals.totalViews);
   });
 });

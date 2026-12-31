@@ -1756,6 +1756,10 @@
         "collapse-series-relationships": "{{user-preferences.collapse-series-relationships-label}}"
     },
     "actionable": {
+        "add-comic-to-library": "Thêm truyện",
+        "add-comic-to-library-tooltip": "Liên kết một bộ truyện có sẵn vào thư viện này",
+        "remove-from-library": "Gỡ khỏi thư viện",
+        "remove-from-library-tooltip": "Chỉ gỡ liên kết khỏi thư viện này, không xóa tệp gốc",
         "clear": "{{common.clear}}",
         "details-tooltip": "Xem thông tin chi tiết",
         "unpromote": "Hủy Quảng Bá",
@@ -4902,7 +4906,29 @@
         "no-data": "Chưa có bộ truyện nào trong thư viện này",
         "no-data-description": "Không tìm thấy nội dung nào tại đây. Hãy quét lại thư viện hoặc kiểm tra các thư mục nguồn.",
         "no-data-filtered": "{{common.no-data-filtered}}",
-        "no-data-filtered-description": "{{common.no-data-filtered-description}}"
+        "no-data-filtered-description": "{{common.no-data-filtered-description}}",
+        "add-comic": "Thêm truyện"
+    },
+    "add-comic-modal": {
+        "title": "Thêm truyện vào {{library}}",
+        "scope-hint-user": "Hiển thị truyện thuộc thư viện của bạn, ưu tiên lượt đọc, gắn sao và tìm kiếm.",
+        "scope-hint-admin": "Hiển thị truyện thuộc thư viện hệ thống, ưu tiên lượt đọc, gắn sao và tìm kiếm.",
+        "search-placeholder": "Tìm truyện theo tên...",
+        "clear-search": "Xóa tìm kiếm",
+        "loading": "Đang tải danh sách truyện...",
+        "loading-more": "Đang tải thêm...",
+        "empty": "Chưa có bộ truyện nào để thêm.",
+        "empty-search": "Không tìm thấy bộ truyện phù hợp.",
+        "added-badge": "Đã có",
+        "add-button": "Thêm",
+        "views": "lượt đọc",
+        "stars": "gắn sao",
+        "searches": "lượt tìm",
+        "showing-count": "Đang hiển thị {{shown}} / {{total}}",
+        "added-toast": "Đã thêm \"{{series}}\" vào \"{{library}}\"",
+        "removed-toast": "Đã gỡ \"{{series}}\" khỏi \"{{library}}\"",
+        "confirm-remove": "Gỡ \"{{series}}\" khỏi \"{{library}}\"? Bộ truyện và tệp gốc vẫn được giữ nguyên ở thư viện ban đầu.",
+        "close": "{{common.close}}"
     },
     "folder-check-warnings": {
         "folder-missing": "Thư mục này không tồn tại trên máy chủ.",

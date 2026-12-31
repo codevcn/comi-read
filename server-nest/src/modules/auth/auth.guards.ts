@@ -11,7 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, In, Repository } from 'typeorm';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { Headers, PolicyConstants } from '../../common/constants';
 import { AgeRating } from '../../common/enums';
@@ -21,6 +21,7 @@ import {
   AppUserAuthKey,
   Chapter,
   Library,
+  LibrarySeries,
   RefreshToken,
   Series,
   Volume,
@@ -62,6 +63,7 @@ export class AccessControlService {
   constructor(
     @InjectRepository(AppUser) private readonly userRepo: Repository<AppUser>,
     @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
+    @InjectRepository(LibrarySeries) private readonly librarySeriesRepo: Repository<LibrarySeries>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
     @InjectRepository(Volume) private readonly volumeRepo: Repository<Volume>,
     @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
@@ -151,6 +153,41 @@ export class AccessControlService {
     return contentRating <= userRestriction;
   }
 
+  async getSeriesIdsInLibraries(libraryIds: number[]): Promise<number[]> {
+    if (libraryIds.length === 0) return [];
+    const rows = await this.librarySeriesRepo.find({
+      where: { libraryId: In(libraryIds) },
+      select: { seriesId: true },
+    });
+    return [...new Set(rows.map((r) => r.seriesId))];
+  }
+
+  async getSeriesMembershipMap(libraryIds: number[]): Promise<Map<number, Set<number>>> {
+    const map = new Map<number, Set<number>>();
+    if (libraryIds.length === 0) return map;
+    const rows = await this.librarySeriesRepo.find({
+      where: { libraryId: In(libraryIds) },
+      select: { libraryId: true, seriesId: true },
+    });
+    for (const r of rows) {
+      let set = map.get(r.seriesId);
+      if (!set) {
+        set = new Set<number>();
+        map.set(r.seriesId, set);
+      }
+      set.add(r.libraryId);
+    }
+    return map;
+  }
+
+  async getLibraryIdsForSeries(seriesId: number): Promise<number[]> {
+    const rows = await this.librarySeriesRepo.find({
+      where: { seriesId },
+      select: { libraryId: true },
+    });
+    return rows.map((r) => r.libraryId);
+  }
+
   async hasAccessToSeries(
     userId: number,
     seriesId: number,
@@ -163,8 +200,13 @@ export class AccessControlService {
     if (!series) return false;
     const isAdmin = principal?.isAdmin ?? (await this.isUserAdmin(userId));
     if (isAdmin) return true;
-    const hasLib = await this.hasAccessToLibrary(userId, series.libraryId, false);
-    if (!hasLib) return false;
+    const accessibleLibIds = await this.getAccessibleLibraryIds(userId, false);
+    if (accessibleLibIds.length === 0) return false;
+    const link = await this.librarySeriesRepo.findOne({
+      where: { seriesId, libraryId: In(accessibleLibIds) },
+      select: { libraryId: true },
+    });
+    if (!link) return false;
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) return false;
     const rating = series.metadata?.ageRating ?? AgeRating.Unknown;

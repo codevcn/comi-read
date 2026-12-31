@@ -588,7 +588,29 @@
         "no-data": "No series in this library yet",
         "no-data-description": "Nothing has been found here. Scan the library or check its folders if you expected to see something.",
         "no-data-filtered": "{{common.no-data-filtered}}",
-        "no-data-filtered-description": "{{common.no-data-filtered-description}}"
+        "no-data-filtered-description": "{{common.no-data-filtered-description}}",
+        "add-comic": "Add Comic"
+    },
+    "add-comic-modal": {
+        "title": "Add comic to {{library}}",
+        "scope-hint-user": "Showing comics from your own libraries, sorted by views, stars, and searches.",
+        "scope-hint-admin": "Showing comics from system libraries, sorted by views, stars, and searches.",
+        "search-placeholder": "Search comics by name...",
+        "clear-search": "Clear search",
+        "loading": "Loading comics...",
+        "loading-more": "Loading more...",
+        "empty": "No comics available to add.",
+        "empty-search": "No matching comics found.",
+        "added-badge": "Added",
+        "add-button": "Add",
+        "views": "views",
+        "stars": "stars",
+        "searches": "searches",
+        "showing-count": "Showing {{shown}} of {{total}}",
+        "added-toast": "Added \"{{series}}\" to \"{{library}}\"",
+        "removed-toast": "Removed \"{{series}}\" from \"{{library}}\"",
+        "confirm-remove": "Remove \"{{series}}\" from \"{{library}}\"? The comic and its files remain untouched in its original library.",
+        "close": "{{common.close}}"
     },
     "library-access-modal": {
         "select-all": "{{common.select-all}}",
@@ -4697,6 +4719,10 @@
         "sort-name": "{{sort-field-pipe.sort-name}}"
     },
     "actionable": {
+        "add-comic-to-library": "Add Comic",
+        "add-comic-to-library-tooltip": "Link an existing comic into this library",
+        "remove-from-library": "Remove from Library",
+        "remove-from-library-tooltip": "Unlink this comic from the current library without deleting its files",
         "scan-library": "Scan Library",
         "scan-library-tooltip": "Scan library for changes. Use force scan to force checking every folder",
         "refresh-covers": "Refresh Covers",

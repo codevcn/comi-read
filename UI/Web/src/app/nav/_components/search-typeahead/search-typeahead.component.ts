@@ -413,6 +413,12 @@ export class SearchTypeaheadComponent {
 
 
   clickSeriesSearchResult(item: SearchResult) {
+    const term = this.searchTerm().trim();
+    this.searchService.recordSearchEvent({
+      query: term || undefined,
+      seriesId: item.seriesId,
+      resultCount: this.resultCount(),
+    });
     this.clearSearch();
     const libraryId = item.libraryId;
     const seriesId = item.seriesId;
@@ -483,6 +489,10 @@ export class SearchTypeaheadComponent {
     const term = this.searchTerm().trim();
     if (term.length === 0) return;
 
+    this.searchService.recordSearchEvent({
+      query: term,
+      resultCount: this.resultCount(),
+    });
     this.goTo({field: SeriesFilterField.SeriesName, comparison: FilterComparison.Matches, value: term});
   }
 
