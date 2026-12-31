@@ -17,7 +17,9 @@
         <i class="fa-solid fa-magnifying-glass"></i>
       </span>
       <input
-        type="search"
+        type="text"
+        role="searchbox"
+        autocomplete="off"
         class="form-control"
         [ngModel]="searchTerm()"
         (ngModelChange)="onSearchChange($event)"
