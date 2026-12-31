@@ -34,7 +34,11 @@ export class CollectionController {
 
   @Get('single')
   async getSingle(@Req() req: AuthenticatedRequest, @Query('collectionId') id: string) {
-    const col = await this.colRepo.findOne({ where: { id: Number(id) }, relations: { items: true } });
+    const colId = Number(id);
+    if (!Number.isSafeInteger(colId) || colId <= 0) {
+      throw new NotFoundException('Collection not found');
+    }
+    const col = await this.colRepo.findOne({ where: { id: colId }, relations: { items: true } });
     if (!col || (!col.promoted && col.appUserId !== req.user!.userId && !req.user!.isAdmin)) {
       throw new NotFoundException('Collection not found');
     }
@@ -201,7 +205,9 @@ export class ReadingListController {
 
   @Get()
   async getOne(@Req() req: AuthenticatedRequest, @Query('readingListId') id: string) {
-    const rl = await this.rlRepo.findOne({ where: { id: Number(id) } });
+    const rlId = Number(id);
+    if (!Number.isSafeInteger(rlId) || rlId <= 0) throw new NotFoundException();
+    const rl = await this.rlRepo.findOne({ where: { id: rlId } });
     if (!rl || (!rl.promoted && rl.appUserId !== req.user!.userId && !req.user!.isAdmin)) throw new NotFoundException();
     return this.toReadingListDto(rl);
   }

@@ -1,28 +1,23 @@
-import {ResolveFn, Router, UrlTree} from "@angular/router";
-import {inject} from "@angular/core";
-import {catchError, of, switchMap} from "rxjs";
-import {UserCollection} from "../_models/collection-tag";
-import {CollectionTagService} from "../_services/collection-tag.service";
+import {RedirectCommand, ResolveFn, Router} from '@angular/router';
+import {inject} from '@angular/core';
+import {catchError, of, switchMap} from 'rxjs';
+import {UserCollection} from '../_models/collection-tag';
+import {CollectionTagService} from '../_services/collection-tag.service';
+import {isValidResolvedEntity, parsePositiveRouteId, redirectTo} from './resolver-utils';
 
-export const collectionResolver: ResolveFn<UserCollection | UrlTree> = (route, state) => {
+export const collectionResolver: ResolveFn<UserCollection | RedirectCommand> = (route) => {
   const collectionTagService = inject(CollectionTagService);
   const router = inject(Router);
 
-  const collectionId = route.paramMap.get('collectionId') || route.parent?.paramMap.get('collectionId');
-
-  if (!collectionId || collectionId === '0') {
-    return of(router.parseUrl('/collections'));
+  const collectionId = parsePositiveRouteId(
+    route.paramMap.get('collectionId') ?? route.parent?.paramMap.get('collectionId')
+  );
+  if (collectionId === null) {
+    return of(redirectTo(router, '/collections'));
   }
 
-  return collectionTagService.getCollectionById(parseInt(collectionId, 10)).pipe(
-    switchMap(collection => {
-      if (collection === null) {
-        return of(router.parseUrl('/collections'));
-      }
-      return of(collection);
-    }),
-    catchError(() => {
-      return of(router.parseUrl('/collections'));
-    })
+  return collectionTagService.getCollectionById(collectionId).pipe(
+    switchMap(collection => of(isValidResolvedEntity(collection) ? collection : redirectTo(router, '/collections'))),
+    catchError(() => of(redirectTo(router, '/collections')))
   );
 };

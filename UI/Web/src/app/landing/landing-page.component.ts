@@ -17,16 +17,21 @@ import {ScrollTrigger} from 'gsap/ScrollTrigger';
 import {SettingsService} from '../admin/settings.service';
 import {NavService} from '../_services/nav.service';
 import {AccountService} from '../_services/account.service';
-import type {ComiHeroThreeScene} from './hero-three-scene';
+import type {ComiHeroThreeScene} from '../shared/three/hero-three-scene';
 
 gsap.registerPlugin(ScrollTrigger);
 
-type CliTab = 'agent' | 'upload' | 'update';
 type LandingLang = 'vi' | 'en';
+type PlatformId = 'windows' | 'macos' | 'linux';
 
-interface CliSnippet {
-  tab: CliTab;
-  lines: string[];
+export interface PlatformDownload {
+  id: PlatformId;
+  name: string;
+  available: boolean;
+  metaKey: string;
+  version?: string;
+  url?: string;
+  filename?: string;
 }
 
 export interface ShowcaseVolume {
@@ -39,12 +44,10 @@ export interface ShowcaseVolume {
   progress: number;
 }
 
-export const DESKTOP_CLIENT_VERSION = 'v0.4.0';
+export const DESKTOP_CLIENT_VERSION = 'v0.4.2';
 export const INSTALLER_FILENAME = `ComiRead-Setup-${DESKTOP_CLIENT_VERSION.replace(/^v/, '')}.exe`;
 export const GITHUB_REPO_URL = 'https://github.com/codevcn/comi-read';
-export const RELEASES_LATEST_URL = `${GITHUB_REPO_URL}/releases/latest`;
 export const INSTALLER_DOWNLOAD_URL = `${GITHUB_REPO_URL}/releases/download/${DESKTOP_CLIENT_VERSION}/${INSTALLER_FILENAME}`;
-export const CLI_README_URL = `${GITHUB_REPO_URL}/blob/main/client-desktop/README.md`;
 export const PRIVACY_URL = `${GITHUB_REPO_URL}/blob/main/PRIVACY.md`;
 export const SECURITY_URL = `${GITHUB_REPO_URL}/blob/main/SECURITY.md`;
 export const LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
@@ -54,35 +57,29 @@ const WORDMARK_PULSE_INTERVAL_S = 3;
 const WORDMARK_BASE_COLOR = 'rgba(239, 239, 239, 0.14)';
 const WORDMARK_ACCENT_COLOR = '#4ac694';
 
-const CLI_SNIPPETS: Record<CliTab, CliSnippet> = {
-  agent: {
-    tab: 'agent',
-    lines: [
-      'comiread-cli --version',
-      'comiread-cli auth status --json',
-      'comiread-cli libraries --json',
-      'comiread-cli upload --input "./my-manga" --mode auto --dry-run --json',
-      'comiread-cli upload --library 1 --input "./my-manga" --wait-scan --json',
-    ],
+const PLATFORM_DOWNLOADS: PlatformDownload[] = [
+  {
+    id: 'windows',
+    name: 'Windows',
+    available: true,
+    metaKey: 'upload.os-windows-meta',
+    version: DESKTOP_CLIENT_VERSION,
+    url: INSTALLER_DOWNLOAD_URL,
+    filename: INSTALLER_FILENAME,
   },
-  upload: {
-    tab: 'upload',
-    lines: [
-      'comiread-cli auth login --server https://your-server.example',
-      'comiread-cli capabilities --json',
-      'comiread-cli pack --input "./ch01-images" --out "./packed"',
-      'comiread-cli upload --library 2 --input "./packed" --wait-scan --json',
-    ],
+  {
+    id: 'macos',
+    name: 'macOS',
+    available: false,
+    metaKey: 'upload.os-coming-soon',
   },
-  update: {
-    tab: 'update',
-    lines: [
-      'comiread-cli update --check --json',
-      'comiread-cli update --dry-run --json',
-      'comiread-cli update --yes --close-gui --json',
-    ],
+  {
+    id: 'linux',
+    name: 'Linux',
+    available: false,
+    metaKey: 'upload.os-coming-soon',
   },
-};
+];
 
 const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
   {
@@ -114,6 +111,11 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
   },
 ];
 
+const MARQUEE_WORDS: Record<LandingLang, readonly string[]> = {
+  vi: ['MANGA', 'WEBTOON', 'COMIC', 'TIỂU THUYẾT NHẸ', 'ĐỌC CHUNG', 'KỆ RIÊNG', 'TỰ ĐĂNG TẢI', 'ĐÁNH DẤU TRANG', 'BỘ SƯU TẬP'],
+  en: ['MANGA', 'WEBTOON', 'COMIC', 'LIGHT NOVEL', 'SHARED SHELVES', 'PERSONAL SHELF', 'OPEN UPLOAD', 'BOOKMARKS', 'COLLECTIONS'],
+};
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -139,32 +141,22 @@ export class LandingPageComponent implements OnInit {
   private readonly heroPin = viewChild<ElementRef<HTMLElement>>('heroPin');
 
   readonly clientVersion = DESKTOP_CLIENT_VERSION;
-  readonly installerFilename = INSTALLER_FILENAME;
-  readonly installerDownloadUrl = INSTALLER_DOWNLOAD_URL;
   readonly githubUrl = GITHUB_REPO_URL;
-  readonly releasesUrl = RELEASES_LATEST_URL;
-  readonly cliReadmeUrl = CLI_README_URL;
   readonly privacyUrl = PRIVACY_URL;
   readonly securityUrl = SECURITY_URL;
   readonly licenseUrl = LICENSE_URL;
+  readonly platforms = PLATFORM_DOWNLOADS;
 
   readonly registrationEnabled = signal<boolean | null>(null);
   readonly activeLang = signal<LandingLang>(this.resolveInitialLang());
   readonly mobileMenuOpen = signal(false);
-  readonly activeCliTab = signal<CliTab>('agent');
   readonly activeVolumeIndex = signal<number>(1);
-  readonly copied = signal(false);
   readonly scrolled = signal(false);
   readonly webglReady = signal(false);
 
   readonly volumes = SHOWCASE_VOLUMES;
   readonly activeVolume = computed(() => this.volumes[this.activeVolumeIndex()]);
-  readonly currentSnippet = computed(() => CLI_SNIPPETS[this.activeCliTab()]);
-  readonly currentCommandText = computed(() => this.currentSnippet().lines.join('\n'));
-  readonly protocols = ['Web Reader', 'OPDS', 'KOReader', 'Tachiyomi', 'Kobo'] as const;
-  readonly archiveFormats = ['CBZ', 'ZIP', 'CBR', 'RAR', 'CBT'] as const;
-  readonly bookFormats = ['EPUB', 'PDF'] as const;
-  readonly marqueeItems = ['MANGA', 'WEBTOON', 'COMIC', 'LIGHT NOVEL', 'EPUB', 'PDF', 'CBZ', 'OPDS', 'KOREADER', 'KOBO'] as const;
+  readonly marqueeItems = computed(() => MARQUEE_WORDS[this.activeLang()]);
   readonly footerLetters = ['C', 'O', 'M', 'I', ' ', 'R', 'E', 'A', 'D'] as const;
   readonly spectrumBars = Array.from({length: 18}, (_, i) => ({
     idx: i,
@@ -174,7 +166,6 @@ export class LandingPageComponent implements OnInit {
   }));
 
   private mm?: gsap.MatchMedia;
-  private copyTimer?: ReturnType<typeof setTimeout>;
   private threeScene?: ComiHeroThreeScene;
   private footerPointerCleanup?: () => void;
   private wordmarkPulseCall?: gsap.core.Tween;
@@ -212,7 +203,6 @@ export class LandingPageComponent implements OnInit {
       this.footerPointerCleanup?.();
       this.destroyThreeScene();
       this.mm?.revert();
-      if (this.copyTimer) clearTimeout(this.copyTimer);
     });
   }
 
@@ -280,25 +270,6 @@ export class LandingPageComponent implements OnInit {
     }
   }
 
-  selectCliTab(tab: CliTab): void {
-    if (this.activeCliTab() === tab) return;
-    this.activeCliTab.set(tab);
-    this.copied.set(false);
-
-    if (this.prefersReducedMotion()) return;
-    requestAnimationFrame(() => {
-      const root = this.scrollRoot()?.nativeElement;
-      if (!root) return;
-      const lines = root.querySelectorAll('.cr-term-line');
-      if (!lines.length) return;
-      gsap.fromTo(
-        lines,
-        {autoAlpha: 0, x: -8},
-        {autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.04, ease: 'power2.out', clearProps: 'transform,opacity,visibility'}
-      );
-    });
-  }
-
   onWordmarkCharEnter(event: MouseEvent): void {
     if (this.prefersReducedMotion() || this.isMobileViewport) return;
     const el = event.currentTarget as HTMLElement | null;
@@ -351,36 +322,18 @@ export class LandingPageComponent implements OnInit {
     ]);
   }
 
-  async copySnippet(): Promise<void> {
-    const text = this.currentCommandText();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    this.copied.set(true);
-    if (this.copyTimer) clearTimeout(this.copyTimer);
-    this.copyTimer = setTimeout(() => this.copied.set(false), 1800);
-  }
-
-  private async mountThreeScene(): Promise<void> {
+  private async mountThreeScene(quality: 'desktop' | 'mobile' = 'desktop'): Promise<void> {
     const host = this.threeHost()?.nativeElement;
     if (!host) return;
     const token = ++this.threeMountToken;
     try {
-      const mod = await import('./hero-three-scene');
+      const mod = await import('../shared/three/hero-three-scene');
       if (token !== this.threeMountToken || this.destroyed || !host.isConnected) return;
       this.threeScene?.dispose();
       this.threeScene = new mod.ComiHeroThreeScene(host, {
         coverUrls: this.volumes.map(v => v.image),
         initialActiveIndex: this.activeVolumeIndex(),
+        quality,
       });
       this.webglReady.set(true);
     } catch {
@@ -494,7 +447,7 @@ export class LandingPageComponent implements OnInit {
           this.stopWordmarkAutoPulse();
           this.destroyThreeScene();
           this.resetHeroPresentation();
-          gsap.set('[data-hero-line], [data-hero-item], [data-reveal], .cr-term-line, .cr-draw-rule, [data-footer-col], .cr-wm-char, .cr-footer-curtain-rule', {
+          gsap.set('[data-hero-line], [data-hero-item], [data-reveal], .cr-draw-rule, [data-footer-col], .cr-wm-char, .cr-footer-curtain-rule', {
             autoAlpha: 1,
             clearProps: 'transform,clipPath',
           });
@@ -547,10 +500,10 @@ export class LandingPageComponent implements OnInit {
           );
         }
 
-        // Desktop / Tablet: Lazy-load Three.js 3D reading room + Pinned 3-phase Scroll Storytelling
+        // Desktop / Tablet: Three.js 3D reading room + Pinned 3-phase Scroll Storytelling
         if (isDesktop || isTablet) {
           this.applyHeroPresentation(0);
-          void this.mountThreeScene();
+          void this.mountThreeScene('desktop');
 
           const storyEl = root.querySelector<HTMLElement>('.cr-hero-story');
           if (storyEl) {
@@ -564,9 +517,30 @@ export class LandingPageComponent implements OnInit {
             });
           }
         } else {
-          // Mobile: crisp CSS fanned deck (zero Three.js download, zero sticky 225vh)
-          this.destroyThreeScene();
+          // Mobile: lightweight 3D reading room (6 volumes, 12 pages, 64 dust, dpr <= 1.25, no 225vh pin)
           this.resetHeroPresentation();
+          void this.mountThreeScene('mobile');
+
+          const storyEl = root.querySelector<HTMLElement>('.cr-hero-story');
+          if (storyEl) {
+            ScrollTrigger.create({
+              trigger: storyEl,
+              scroller: root,
+              start: 'top top',
+              end: 'bottom top',
+              scrub: true,
+              onUpdate: self => {
+                this.threeScene?.setPresentation({
+                  progress: self.progress,
+                  centering: self.progress * 0.25,
+                  retreat: self.progress * 0.85,
+                  framing: 0,
+                });
+              },
+            });
+          }
+
+          // Keep CSS fanned deck initialized purely as fallback if WebGL is unavailable
           const mCards = Array.from(root.querySelectorAll<HTMLElement>('[data-mobile-card]'));
           const activeIdx = this.activeVolumeIndex();
           mCards.forEach((card, i) => {
@@ -581,7 +555,7 @@ export class LandingPageComponent implements OnInit {
           });
         }
 
-        // Counter-scrolling kinetic format marquee band
+        // Counter-scrolling kinetic reading marquee band
         const trackA = root.querySelector<HTMLElement>('.cr-marquee-track-a');
         const trackB = root.querySelector<HTMLElement>('.cr-marquee-track-b');
         const marqueeBand = root.querySelector<HTMLElement>('.cr-marquee-band');
@@ -661,20 +635,20 @@ export class LandingPageComponent implements OnInit {
           });
         }
 
-        // Terminal line cascade on entry
-        const termEl = root.querySelector('.cr-terminal');
-        if (termEl) {
-          gsap.from(termEl.querySelectorAll('.cr-term-line'), {
+        // Gentle stagger for upload flow steps
+        const flowSteps = root.querySelectorAll('.cr-flow-step');
+        if (flowSteps.length) {
+          gsap.from(flowSteps, {
             autoAlpha: 0,
             x: isMobile ? 0 : -12,
-            duration: isMobile ? 0.25 : 0.38,
-            stagger: 0.08,
+            duration: isMobile ? 0.32 : 0.48,
+            stagger: 0.1,
             ease: 'power2.out',
             clearProps: 'transform,opacity,visibility',
             scrollTrigger: {
-              trigger: termEl,
+              trigger: root.querySelector('.cr-upload-flow'),
               scroller: root,
-              start: 'top 86%',
+              start: 'top 88%',
               once: true,
             },
           });

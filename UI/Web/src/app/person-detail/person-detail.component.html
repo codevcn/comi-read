@@ -9,7 +9,7 @@
                                   (actionHandler)="handleActionCallback($event)"/>
             <span>{{person.name}}</span>
 
-            @for (webLink of (person.webLinks ?? []); track webLink) {
+            @for (webLink of webLinks(); track webLink) {
               <a class="ms-1" [href]="webLink | safeUrl"  target="_blank" rel="noopener noreferrer">
                 <app-image height="24px" width="24px" aria-hidden="true" [imageUrl]="imageService.getWebLinkImage(webLink)"
                            [errorImage]="imageService.errorWebLinkImage" />
@@ -46,10 +46,10 @@
             <app-read-more [maxLength]="500" [text]="person.description || t('no-info')" />
 
 
-            @if (person.aliases.length > 0) {
+            @if (aliases().length > 0) {
               <span class="fw-bold mt-2">{{t('aka-title')}}</span>
               <div>
-                <app-badge-expander [items]="person.aliases"
+                <app-badge-expander [items]="aliases()"
                                     [itemsTillExpander]="6">
                   <ng-template #badgeExpanderItem let-item let-position="idx" let-last="last">
                     <span>{{item}}</span>

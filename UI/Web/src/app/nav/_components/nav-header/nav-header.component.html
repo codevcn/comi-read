@@ -56,14 +56,26 @@
                 <span class="d-none d-xs-none d-sm-none d-md-inline-block fw-bold">{{user.username | sentenceCase}}</span>
               </button>
               <div ngbDropdownMenu>
-                <a ngbDropdownItem [routerLink]="profileLink()" [fragment]="'stats-tab'">{{t('my-profile')}}</a>
+                <a ngbDropdownItem class="nav-dropdown-item" [routerLink]="profileLink()" [fragment]="'stats-tab'">
+                  <app-nav-menu-icon iconKey="my-profile" />
+                  <span>{{t('my-profile')}}</span>
+                </a>
                 @for (navItem of navService.navItems; track $index) {
                   @if (navItem.routerLink) {
-                    <a ngbDropdownItem [routerLink]="navItem.routerLink" [fragment]="navItem.fragment">{{t(navItem.transLocoKey)}}</a>
+                    <a ngbDropdownItem class="nav-dropdown-item" [routerLink]="navItem.routerLink" [fragment]="navItem.fragment">
+                      <app-nav-menu-icon [iconKey]="navItem.transLocoKey" />
+                      <span>{{t(navItem.transLocoKey)}}</span>
+                    </a>
                   } @else if (navItem.href) {
-                    <a ngbDropdownItem [href]="navItem.href" rel="noopener noreferrer" target="_blank">{{t(navItem.transLocoKey)}}</a>
+                    <a ngbDropdownItem class="nav-dropdown-item" [href]="navItem.href" rel="noopener noreferrer" target="_blank">
+                      <app-nav-menu-icon [iconKey]="navItem.transLocoKey" />
+                      <span>{{t(navItem.transLocoKey)}}</span>
+                    </a>
                   } @else if (navItem.click) {
-                    <a ngbDropdownItem (click)="navItem.click()">{{t(navItem.transLocoKey)}}</a>
+                    <a ngbDropdownItem class="nav-dropdown-item" (click)="navItem.click()">
+                      <app-nav-menu-icon [iconKey]="navItem.transLocoKey" />
+                      <span>{{t(navItem.transLocoKey)}}</span>
+                    </a>
                   }
                 }
               </div>

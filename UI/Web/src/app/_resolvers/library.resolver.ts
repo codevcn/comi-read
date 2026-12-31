@@ -1,28 +1,25 @@
-import {ResolveFn, Router, UrlTree} from "@angular/router";
-import {inject} from "@angular/core";
-import {Library} from "../_models/library/library";
-import {LibraryService} from "../_services/library.service";
-import {catchError, of} from "rxjs";
+import {RedirectCommand, ResolveFn, Router} from '@angular/router';
+import {inject} from '@angular/core';
+import {catchError, of, switchMap} from 'rxjs';
+import {Library} from '../_models/library/library';
+import {LibraryService} from '../_services/library.service';
+import {isValidResolvedEntity, parsePositiveRouteId, redirectTo} from './resolver-utils';
 
 /**
  * Get Library is an admin-restricted API, in the case the user is not an Admin, this will return a Library with just the id/type/name
- * @param route
- * @param state
  */
-export const libraryResolver: ResolveFn<Library | UrlTree> = (route, state) => {
+export const libraryResolver: ResolveFn<Library | RedirectCommand> = (route) => {
   const libraryService = inject(LibraryService);
   const router = inject(Router);
 
-  const libId = route.parent?.paramMap.get('libraryId') || route.paramMap.get('libraryId');
-
-  if (!libId || libId === '0') {
-    console.error('Library ID not found in route params or 0');
-    return of(router.parseUrl('/home'));
+  const libId = parsePositiveRouteId(route.paramMap.get('libraryId') ?? route.parent?.paramMap.get('libraryId'));
+  if (libId === null) {
+    console.error('Library ID not found in route params or invalid');
+    return of(redirectTo(router, '/home'));
   }
 
-  return libraryService.getLibrary(parseInt(libId, 10)).pipe(
-    catchError(() => {
-      return of(router.parseUrl('/home'));
-    })
+  return libraryService.getLibrary(libId).pipe(
+    switchMap(library => of(isValidResolvedEntity(library) ? library : redirectTo(router, '/home'))),
+    catchError(() => of(redirectTo(router, '/home')))
   );
 };

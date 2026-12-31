@@ -201,6 +201,11 @@ export class ColorScapeController {
     private readonly accessControl: AccessControlService,
   ) {}
 
+  private parsePositiveId(raw?: string): number | null {
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
+
   private async colorsFor(imageFileId?: number | null) {
     if (!imageFileId) return { primary: '', secondary: '' };
     const img = await this.imageFileRepo.findOne({ where: { id: imageFileId } });
@@ -208,47 +213,59 @@ export class ColorScapeController {
   }
 
   @Get('series')
-  async series(@Req() req: AuthenticatedRequest, @Query('seriesId') id: string) {
-    if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, Number(id), req.user))) {
+  async series(@Req() req: AuthenticatedRequest, @Query('seriesId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }
-    const s = await this.seriesRepo.findOne({ where: { id: Number(id) } });
+    const s = await this.seriesRepo.findOne({ where: { id } });
     return this.colorsFor(s?.coverImageFileId);
   }
 
   @Get('volume')
-  async volume(@Req() req: AuthenticatedRequest, @Query('volumeId') id: string) {
-    if (!(await this.accessControl.hasAccessToVolume(req.user!.userId, Number(id), req.user))) {
+  async volume(@Req() req: AuthenticatedRequest, @Query('volumeId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    if (!(await this.accessControl.hasAccessToVolume(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }
-    const v = await this.volumeRepo.findOne({ where: { id: Number(id) } });
+    const v = await this.volumeRepo.findOne({ where: { id } });
     return this.colorsFor(v?.coverImageFileId);
   }
 
   @Get('chapter')
-  async chapter(@Req() req: AuthenticatedRequest, @Query('chapterId') id: string) {
-    if (!(await this.accessControl.hasAccessToChapter(req.user!.userId, Number(id), req.user))) {
+  async chapter(@Req() req: AuthenticatedRequest, @Query('chapterId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    if (!(await this.accessControl.hasAccessToChapter(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }
-    const c = await this.chapterRepo.findOne({ where: { id: Number(id) } });
+    const c = await this.chapterRepo.findOne({ where: { id } });
     return this.colorsFor(c?.coverImageFileId);
   }
 
   @Get('person')
-  async person(@Query('personId') id: string) {
-    const p = await this.personRepo.findOne({ where: { id: Number(id) } });
+  async person(@Query('personId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    const p = await this.personRepo.findOne({ where: { id } });
     return this.colorsFor(p?.coverImageFileId);
   }
 
   @Get('collection')
-  async collection(@Query('collectionId') id: string) {
-    const c = await this.collectionRepo.findOne({ where: { id: Number(id) } });
+  async collection(@Query('collectionId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    const c = await this.collectionRepo.findOne({ where: { id } });
     return this.colorsFor(c?.coverImageFileId);
   }
 
   @Get('reading-list')
-  async readingList(@Query('readingListId') id: string) {
-    const r = await this.rlRepo.findOne({ where: { id: Number(id) } });
+  async readingList(@Query('readingListId') rawId: string) {
+    const id = this.parsePositiveId(rawId);
+    if (id === null) return { primary: '', secondary: '' };
+    const r = await this.rlRepo.findOne({ where: { id } });
     return this.colorsFor(r?.coverImageFileId);
   }
 }

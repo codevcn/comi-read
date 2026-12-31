@@ -833,6 +833,9 @@ export class VolumeController {
   @Get()
   async getVolume(@Req() req: AuthenticatedRequest, @Query('volumeId') volumeId: string) {
     const id = Number(volumeId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new NotFoundException('Volume not found');
+    }
     if (!(await this.accessControl.hasAccessToVolume(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }
@@ -888,6 +891,9 @@ export class ChapterController {
   @Get()
   async getChapter(@Req() req: AuthenticatedRequest, @Query('chapterId') chapterId: string) {
     const id = Number(chapterId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new NotFoundException('Chapter not found');
+    }
     if (!(await this.accessControl.hasAccessToChapter(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }

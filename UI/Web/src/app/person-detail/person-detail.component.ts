@@ -78,15 +78,26 @@ export class PersonDetailComponent {
   private readonly metadataService = inject(MetadataService)
 
   person = getWritableResolvedData(this.route, 'person');
-  personName = computed(() => this.person().name);
+  personName = computed(() => this.person()?.name ?? '');
   works = signal<Series[]>([]);
   filter = signal<FilterV2<SeriesFilterField> | null>(null);
-  hasCoverImage = computed(() => this.person().hasCoverImage);
+  hasCoverImage = computed(() => Boolean(this.person()?.hasCoverImage));
+  webLinks = computed(() => {
+    const raw = this.person()?.webLinks as string[] | string | undefined;
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'string') return raw.split(',').map(v => v.trim()).filter(Boolean);
+    return [];
+  });
+  aliases = computed(() => {
+    const raw = this.person()?.aliases as Array<string | { alias?: string }> | undefined;
+    if (!Array.isArray(raw)) return [];
+    return raw.map(a => (typeof a === 'string' ? a : (a?.alias ?? ''))).filter(Boolean);
+  });
   personActions = this.actionService.getPersonActions();
 
   chaptersByRole = computed(() => {
     const p = this.person();
-    if (!p?.roles) return {} as Record<number, Observable<StandaloneChapter[]>>;
+    if (!p?.id || !p.roles?.length) return {} as Record<number, Observable<StandaloneChapter[]>>;
     const result: Record<number, Observable<StandaloneChapter[]>> = {};
     p.roles.forEach(role => {
       result[role] = this.personService.getChaptersByRole(p.id, role);
@@ -101,25 +112,31 @@ export class PersonDetailComponent {
       if (message.event !== EVENTS.PersonMerged) return;
 
       const event = message.payload as PersonMergeEvent;
-      if (event.srcId !== this.person().id) return;
+      if (event.srcId !== this.person()?.id) return;
 
       this.router.navigate(['person', event.dstName]);
     });
 
-    this.setPerson(this.person());
+    const initial = this.person();
+    if (initial) {
+      this.setPerson(initial);
+    }
   }
 
   private setPerson(person: Person) {
+    if (!person || !Number.isInteger(person.id) || person.id <= 0) return;
     this.person.set(person);
     this.colorScapeService.loadColorScape(ColorScapeKind.Person, person.id).subscribe();
 
     const roles = person.roles;
-    if (roles) {
+    if (roles && roles.length > 0) {
       this.filter.set(this.createFilter(roles));
+    } else {
+      this.filter.set(null);
     }
 
     // Fetch series known for this person
-    this.personService.getSeriesMostKnownFor(person.id).subscribe(series => this.works.set(series));
+    this.personService.getSeriesMostKnownFor(person.id).subscribe(series => this.works.set(series ?? []));
   }
 
   createFilter(roles: PersonRole[]) {
@@ -177,12 +194,13 @@ export class PersonDetailComponent {
 
         // Reload person as the web links (and roles) may have changed
         this.personService.get(result.entity.name).subscribe(person => {
-          this.setPerson(person!);
+          if (!person) return;
+          this.setPerson(person);
 
           // Update the url to reflect the new name change
-          if (oldName !== person!.name) {
+          if (oldName !== person.name) {
             const baseUrl = window.location.href.split('/').slice(0, -1).join('/');
-            window.history.replaceState({}, '', `${baseUrl}/${encodeURIComponent(person!.name)}`);
+            window.history.replaceState({}, '', `${baseUrl}/${encodeURIComponent(person.name)}`);
           }
         });
         break;

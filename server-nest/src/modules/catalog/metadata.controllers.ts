@@ -2,21 +2,28 @@ import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Post, Query
 import { ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PolicyConstants } from '../../common/constants';
 import { paginateArray } from '../../common/pagination';
 import { AgeRating, PersonRole, PublicationStatus } from '../../common/enums';
 import { normalizeSeriesName } from '../../common/path-safety';
 import {
   AppUserChapterRating,
+  AppUserProgress,
   AppUserRating,
+  Chapter,
+  ChapterPeople,
   Genre,
   Person,
+  PersonAlias,
   ReadingListTag,
+  Series,
   SeriesMetadata,
+  SeriesMetadataPeople,
   Tag,
 } from '../../infrastructure/database/entities';
-import { AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
+import { toChapterDto } from './catalog.controllers';
 
 @ApiTags('Metadata')
 @Controller('api/Metadata')
@@ -130,17 +137,161 @@ export class MetadataController {
   }
 }
 
+function safeDecodeQuery(value?: string): string {
+  const raw = (value ?? '').trim();
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw;
+  }
+}
+
+function parsePositiveId(raw?: string): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function splitWebLinks(raw?: string | string[] | null): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((v) => String(v ?? '').trim()).filter(Boolean);
+  }
+  if (!raw) return [];
+  return String(raw)
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
 @ApiTags('Person')
 @Controller('api/Person')
 export class PersonController {
-  constructor(@InjectRepository(Person) private readonly personRepo: Repository<Person>) {}
+  constructor(
+    @InjectRepository(Person) private readonly personRepo: Repository<Person>,
+    @InjectRepository(PersonAlias) private readonly aliasRepo: Repository<PersonAlias>,
+    @InjectRepository(SeriesMetadataPeople) private readonly smpRepo: Repository<SeriesMetadataPeople>,
+    @InjectRepository(ChapterPeople) private readonly cpRepo: Repository<ChapterPeople>,
+    @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
+    @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
+    @InjectRepository(AppUserProgress) private readonly progressRepo: Repository<AppUserProgress>,
+    private readonly accessControl: AccessControlService,
+  ) {}
+
+  private toPersonDto(p: Person, roles?: PersonRole[]) {
+    return {
+      id: p.id,
+      name: p.name,
+      description: p.description ?? '',
+      aliases: (p.aliases ?? []).map((a) => (typeof a === 'string' ? a : a.alias)).filter(Boolean),
+      hasCoverImage: Boolean(p.coverImageFileId),
+      coverImageLocked: Boolean(p.coverImageLocked),
+      asin: p.asin ?? null,
+      aniListId: p.aniListId ?? null,
+      malId: p.malId ?? null,
+      hardcoverId: p.hardcoverId ?? null,
+      webLinks: splitWebLinks(p.webLinks),
+      ...(roles !== undefined ? { roles } : {}),
+    };
+  }
+
+  private async getAuthorizedSeriesIdsForUser(req: AuthenticatedRequest): Promise<Set<number>> {
+    const allowedLibs = await this.accessControl.getAccessibleLibraryIds(req.user!.userId, req.user!.isAdmin);
+    if (allowedLibs.length === 0) return new Set();
+    const rows = await this.seriesRepo.find({
+      where: { libraryId: In(allowedLibs) },
+      relations: { metadata: true },
+    });
+    const out = new Set<number>();
+    for (const s of rows) {
+      if (
+        req.user!.isAdmin ||
+        this.accessControl.isAgeRatingAllowed(
+          s.metadata?.ageRating ?? AgeRating.Unknown,
+          req.user!.ageRestriction,
+          req.user!.ageRestrictionIncludeUnknowns,
+        )
+      ) {
+        out.add(s.id);
+      }
+    }
+    return out;
+  }
+
+  private async getRolesForPerson(personId: number, allowedSeriesIds: Set<number>): Promise<PersonRole[]> {
+    if (allowedSeriesIds.size === 0) return [];
+    const roleSet = new Set<PersonRole>();
+    const [smpRows, cpRows] = await Promise.all([
+      this.smpRepo.find({
+        where: { personId },
+        relations: { seriesMetadata: true },
+      }),
+      this.cpRepo.find({
+        where: { personId },
+        relations: { chapter: { volume: true } },
+      }),
+    ]);
+    for (const r of smpRows) {
+      if (r.seriesMetadata && allowedSeriesIds.has(r.seriesMetadata.seriesId)) {
+        roleSet.add(r.role);
+      }
+    }
+    for (const r of cpRows) {
+      const seriesId = r.chapter?.volume?.seriesId;
+      if (seriesId && allowedSeriesIds.has(seriesId)) {
+        roleSet.add(r.role);
+      }
+    }
+    return [...roleSet].sort((a, b) => a - b);
+  }
+
+  private async findPersonByAnyName(rawName: string): Promise<Person | null> {
+    const decoded = safeDecodeQuery(rawName);
+    if (!decoded) return null;
+    const norm = normalizeSeriesName(decoded);
+
+    if (norm) {
+      const exact = await this.personRepo.findOne({ where: { normalizedName: norm }, relations: { aliases: true } });
+      if (exact) return exact;
+    }
+
+    const lowered = decoded.toLowerCase();
+    const byLowerName = await this.personRepo
+      .createQueryBuilder('p')
+      .leftJoinAndSelect('p.aliases', 'a')
+      .where('LOWER(TRIM(p.name)) = :lowered', { lowered })
+      .getOne();
+    if (byLowerName) return byLowerName;
+
+    if (norm) {
+      const byAliasExact = await this.aliasRepo.findOne({ where: { normalizedAlias: norm } });
+      if (byAliasExact) {
+        return this.personRepo.findOne({ where: { id: byAliasExact.personId }, relations: { aliases: true } });
+      }
+    }
+
+    // Resilient fallback for legacy normalizedName values (spaces, unicode variants, etc.)
+    const allPeople = await this.personRepo.find({ relations: { aliases: true } });
+    return (
+      allPeople.find(
+        (p) =>
+          p.name.trim().toLowerCase() === lowered ||
+          (norm !== '' && (normalizeSeriesName(p.name) === norm || normalizeSeriesName(p.normalizedName) === norm)) ||
+          (p.aliases ?? []).some(
+            (a) =>
+              a.alias.trim().toLowerCase() === lowered ||
+              (norm !== '' && (normalizeSeriesName(a.alias) === norm || normalizeSeriesName(a.normalizedAlias) === norm)),
+          ),
+      ) ?? null
+    );
+  }
 
   @Get()
-  async getByName(@Query('name') name: string) {
-    const norm = normalizeSeriesName(name ?? '');
-    const p = await this.personRepo.findOne({ where: { normalizedName: norm }, relations: { aliases: true } });
-    if (!p) throw new NotFoundException('Person not found');
-    return p;
+  async getByName(@Req() req: AuthenticatedRequest, @Query('name') name: string) {
+    const p = await this.findPersonByAnyName(name ?? '');
+    if (!p) return null;
+    const allowedSeriesIds = await this.getAuthorizedSeriesIdsForUser(req);
+    const roles = await this.getRolesForPerson(p.id, allowedSeriesIds);
+    return this.toPersonDto(p, roles);
   }
 
   @Post('all')
@@ -150,32 +301,169 @@ export class PersonController {
     @Query('pageNumber') pageNumber?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const rows = await this.personRepo.find({ order: { name: 'ASC' } });
-    return paginateArray(res, rows, pageNumber, pageSize);
+    const rows = await this.personRepo.find({ relations: { aliases: true }, order: { name: 'ASC' } });
+    return paginateArray(
+      res,
+      rows.map((p) => this.toPersonDto(p)),
+      pageNumber,
+      pageSize,
+    );
   }
 
   @Get('search')
-  async search(@Query('query') query = '') {
-    const q = query.trim().toLowerCase();
-    return (await this.personRepo.find()).filter((p) => p.name.toLowerCase().includes(q));
+  async search(@Query('queryString') queryString?: string, @Query('query') query?: string) {
+    const raw = (queryString ?? query ?? '').trim();
+    const q = raw.toLowerCase();
+    const norm = normalizeSeriesName(raw);
+    const rows = await this.personRepo.find({ relations: { aliases: true }, order: { name: 'ASC' } });
+    return rows
+      .filter(
+        (p) =>
+          !q ||
+          p.name.toLowerCase().includes(q) ||
+          (norm !== '' && normalizeSeriesName(p.name).includes(norm)) ||
+          (p.aliases ?? []).some((a) => a.alias.toLowerCase().includes(q)),
+      )
+      .map((p) => this.toPersonDto(p));
   }
 
   @Get('roles')
-  getRoles() {
+  async getRoles(@Req() req: AuthenticatedRequest, @Query('personId') personId?: string) {
+    const id = parsePositiveId(personId);
+    if (id !== null) {
+      const allowedSeriesIds = await this.getAuthorizedSeriesIdsForUser(req);
+      return this.getRolesForPerson(id, allowedSeriesIds);
+    }
     return Object.entries(PersonRole)
       .filter(([, v]) => typeof v === 'number')
       .map(([name, role]) => ({ name, role }));
   }
 
-  @Get('series-known-for') async knownFor() { return []; }
-  @Get('chapters-by-role') async chaptersByRole() { return []; }
+  @Get('series-known-for')
+  async knownFor(@Req() req: AuthenticatedRequest, @Query('personId') personId: string) {
+    const id = parsePositiveId(personId);
+    if (id === null) return [];
+    const allowedSeriesIds = await this.getAuthorizedSeriesIdsForUser(req);
+    if (allowedSeriesIds.size === 0) return [];
+
+    const [smpRows, cpRows] = await Promise.all([
+      this.smpRepo.find({ where: { personId: id }, relations: { seriesMetadata: true } }),
+      this.cpRepo.find({ where: { personId: id }, relations: { chapter: { volume: true } } }),
+    ]);
+
+    const seriesIdSet = new Set<number>();
+    for (const r of smpRows) {
+      const sid = r.seriesMetadata?.seriesId;
+      if (sid && allowedSeriesIds.has(sid)) seriesIdSet.add(sid);
+    }
+    for (const r of cpRows) {
+      const sid = r.chapter?.volume?.seriesId;
+      if (sid && allowedSeriesIds.has(sid)) seriesIdSet.add(sid);
+    }
+    const targetIds = [...seriesIdSet].slice(0, 20);
+    if (targetIds.length === 0) return [];
+
+    const [seriesRows, progs] = await Promise.all([
+      this.seriesRepo.find({
+        where: { id: In(targetIds) },
+        relations: { library: true },
+        order: { sortName: 'ASC', id: 'ASC' },
+      }),
+      this.progressRepo.find({ where: { appUserId: req.user!.userId, seriesId: In(targetIds) } }),
+    ]);
+    const progMap = new Map<number, number>();
+    for (const p of progs) {
+      progMap.set(p.seriesId, (progMap.get(p.seriesId) ?? 0) + p.pagesRead);
+    }
+    return seriesRows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      originalName: s.originalName,
+      localizedName: s.localizedName,
+      sortName: s.sortName,
+      pages: s.pages,
+      pagesRead: progMap.get(s.id) ?? 0,
+      userRating: 0,
+      hasUserRated: false,
+      format: s.format,
+      created: s.created,
+      sortNameLocked: s.sortNameLocked,
+      localizedNameLocked: s.localizedNameLocked,
+      nameLocked: s.nameLocked,
+      coverImageLocked: s.coverImageLocked,
+      wordCount: s.wordCount,
+      libraryId: s.libraryId,
+      libraryName: s.library?.name ?? '',
+      minHoursToRead: s.minHoursToRead,
+      maxHoursToRead: s.maxHoursToRead,
+      avgHoursToRead: s.avgHoursToRead,
+      folderPath: s.folderPath,
+      lowestFolderPath: s.lowestFolderPath,
+      lastChapterAdded: s.lastChapterAdded,
+      lastChapterAddedUtc: s.lastChapterAddedUtc,
+      coverImage: s.coverImageFileId ? `series-${s.id}` : null,
+      dontMatch: s.dontMatch,
+      isBlacklisted: s.isBlacklisted,
+    }));
+  }
+
+  @Get('chapters-by-role')
+  async chaptersByRole(
+    @Req() req: AuthenticatedRequest,
+    @Query('personId') personId: string,
+    @Query('role') roleRaw: string,
+  ) {
+    const id = parsePositiveId(personId);
+    const role = Number(roleRaw);
+    if (id === null || !Number.isInteger(role)) return [];
+    const allowedSeriesIds = await this.getAuthorizedSeriesIdsForUser(req);
+    if (allowedSeriesIds.size === 0) return [];
+
+    const cpRows = await this.cpRepo.find({
+      where: { personId: id, role },
+      relations: { chapter: { volume: { series: { library: true } } } },
+    });
+    const chapterIds = [
+      ...new Set(
+        cpRows
+          .filter((r) => r.chapter?.volume && allowedSeriesIds.has(r.chapter.volume.seriesId))
+          .map((r) => r.chapterId),
+      ),
+    ].slice(0, 20);
+    if (chapterIds.length === 0) return [];
+
+    const [chapters, progs] = await Promise.all([
+      this.chapterRepo.find({
+        where: { id: In(chapterIds) },
+        relations: {
+          files: true,
+          genres: true,
+          tags: true,
+          people: { person: true },
+          volume: { series: { library: true } },
+        },
+        order: { sortOrder: 'ASC', id: 'ASC' },
+      }),
+      this.progressRepo.find({ where: { appUserId: req.user!.userId, chapterId: In(chapterIds) } }),
+    ]);
+    const progMap = new Map(progs.map((p) => [p.chapterId, p.pagesRead]));
+    return chapters.map((ch) => ({
+      ...toChapterDto(ch, progMap.get(ch.id) ?? 0),
+      seriesId: ch.volume?.seriesId ?? 0,
+      libraryId: ch.volume?.series?.libraryId ?? 0,
+      libraryType: ch.volume?.series?.library?.type ?? 0,
+      volumeTitle: ch.volume?.name ?? '',
+      seriesName: ch.volume?.series?.name ?? '',
+    }));
+  }
+
   @Get('coversdb-image') coversDbImage() { return null; }
 
   @Post('update')
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
   async update(@Body() body: { id: number; name?: string; description?: string; coverImageLocked?: boolean }) {
-    const p = await this.personRepo.findOne({ where: { id: Number(body.id) } });
+    const p = await this.personRepo.findOne({ where: { id: Number(body.id) }, relations: { aliases: true } });
     if (!p) throw new NotFoundException('Person not found');
     if (body.name) {
       p.name = body.name.trim();
@@ -183,7 +471,8 @@ export class PersonController {
     }
     if (typeof body.description === 'string') p.description = body.description;
     if (typeof body.coverImageLocked === 'boolean') p.coverImageLocked = body.coverImageLocked;
-    return this.personRepo.save(p);
+    const saved = await this.personRepo.save(p);
+    return this.toPersonDto(saved);
   }
 
   @Post('merge')

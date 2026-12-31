@@ -6,12 +6,14 @@ import {TranslocoDirective} from "@jsverse/transloco";
 import {SettingsTabId} from "../../../sidenav/preference-nav/preference-nav.component";
 import {NavService} from "../../../_services/nav.service";
 import {AccountService} from "../../../_services/account.service";
+import {NavMenuIconComponent} from "../nav-menu-icon/nav-menu-icon.component";
 
 @Component({
   selector: 'app-nav-link-modal',
   imports: [
     RouterLink,
-    TranslocoDirective
+    TranslocoDirective,
+    NavMenuIconComponent
   ],
   templateUrl: './nav-link-modal.component.html',
   styleUrl: './nav-link-modal.component.scss',

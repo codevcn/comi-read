@@ -20,6 +20,7 @@ import {AccountService} from "../../../_services/account.service";
 import {NavService} from "../../../_services/nav.service";
 import {ImageService} from "../../../_services/image.service";
 import {SearchTypeaheadComponent} from "../search-typeahead/search-typeahead.component";
+import {NavMenuIconComponent} from "../nav-menu-icon/nav-menu-icon.component";
 
 @Component({
   selector: 'app-nav-header',
@@ -28,7 +29,8 @@ import {SearchTypeaheadComponent} from "../search-typeahead/search-typeahead.com
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, RouterLinkActive, SearchTypeaheadComponent, ImageComponent,
     EventsWidgetComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbDropdownItem,
-    SentenceCasePipe, TranslocoDirective, ProfileIconComponent, DownloadQueueWidgetComponent]
+    SentenceCasePipe, TranslocoDirective, ProfileIconComponent, DownloadQueueWidgetComponent,
+    NavMenuIconComponent]
 })
 export class NavHeaderComponent {
 

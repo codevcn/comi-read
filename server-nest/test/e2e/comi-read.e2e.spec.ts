@@ -10,9 +10,11 @@ import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import request from 'supertest';
 import WebSocket from 'ws';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
-import { AgeRating, LibraryType, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
+import { AgeRating, LibraryType, PersonRole, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
+import { Person, PersonAlias, SeriesMetadata, SeriesMetadataPeople } from '../../src/infrastructure/database/entities';
 import { JobQueueService } from '../../src/infrastructure/queue/job-queue.service';
 import { SignalRService } from '../../src/infrastructure/realtime/signalr.service';
 import { ScannerService } from '../../src/modules/scanner/scanner.service';
@@ -786,5 +788,111 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
       .delete(`/api/reading-profile?profileId=${promoted.body.id}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
+  });
+
+  it('T-038: Person lookup, DTO mapping, series/role queries & ColorScape NaN guard', async () => {
+    const ds = app.get(DataSource);
+    const personRepo = ds.getRepository(Person);
+    const aliasRepo = ds.getRepository(PersonAlias);
+    const metaRepo = ds.getRepository(SeriesMetadata);
+    const smpRepo = ds.getRepository(SeriesMetadataPeople);
+
+    const allAdmin = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(200);
+    const skyward = allAdmin.body.find((s: any) => s.name === 'Skyward');
+    const noir = allAdmin.body.find((s: any) => s.name === 'Noir');
+    expect(skyward).toBeTruthy();
+    expect(noir).toBeTruthy();
+
+    // Seed a Person with a legacy spaced normalizedName (reproducing prod lookup mismatch)
+    const author = await personRepo.save(
+      personRepo.create({
+        name: 'Usui Tomomi',
+        normalizedName: 'usui tomomi',
+        description: 'Manga author',
+        webLinks: 'https://example.com/usui, https://example.org/usui',
+      }),
+    );
+    await aliasRepo.save(
+      aliasRepo.create({ alias: 'T. Usui', normalizedAlias: 'tusui', personId: author.id }),
+    );
+    const skyMeta = await metaRepo.findOneByOrFail({ seriesId: skyward.id });
+    const noirMeta = await metaRepo.findOneByOrFail({ seriesId: noir.id });
+    await smpRepo.save(smpRepo.create({ seriesMetadataId: skyMeta.id, personId: author.id, role: PersonRole.Writer, orderWeight: 0 }));
+    await smpRepo.save(smpRepo.create({ seriesMetadataId: noirMeta.id, personId: author.id, role: PersonRole.CoverArtist, orderWeight: 0 }));
+
+    // 1. Lookup by name matches legacy normalizedName, returns proper PersonDto shape
+    const byName = await request(app.getHttpServer())
+      .get('/api/person?name=Usui%20Tomomi')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(byName.body.id).toBe(author.id);
+    expect(byName.body.name).toBe('Usui Tomomi');
+    expect(byName.body.aliases).toEqual(['T. Usui']);
+    expect(byName.body.webLinks).toEqual(['https://example.com/usui', 'https://example.org/usui']);
+    expect(byName.body.hasCoverImage).toBe(false);
+    expect(byName.body.roles).toEqual(expect.arrayContaining([PersonRole.Writer, PersonRole.CoverArtist]));
+
+    // 2. Lookup by alias also resolves the same Person
+    const byAlias = await request(app.getHttpServer())
+      .get('/api/person?name=T.%20Usui')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(byAlias.body.id).toBe(author.id);
+
+    // 3. ACL filtering: restricted user only sees Skyward & Writer role (not Noir / CoverArtist)
+    const byNameB = await request(app.getHttpServer())
+      .get('/api/person?name=Usui%20Tomomi')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    expect(byNameB.body.roles).toEqual([PersonRole.Writer]);
+
+    const knownAdmin = await request(app.getHttpServer())
+      .get(`/api/person/series-known-for?personId=${author.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(knownAdmin.body.map((s: any) => s.name)).toEqual(expect.arrayContaining(['Skyward', 'Noir']));
+
+    const knownB = await request(app.getHttpServer())
+      .get(`/api/person/series-known-for?personId=${author.id}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+    expect(knownB.body.map((s: any) => s.name)).toEqual(['Skyward']);
+
+    // 4. Missing person returns 200 null/empty rather than 404 toast error
+    const missing = await request(app.getHttpServer())
+      .get('/api/person?name=No%20Such%20Author%20XYZ')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(missing.text === '' || missing.body === null).toBe(true);
+
+    // 5. search accepts queryString
+    const searched = await request(app.getHttpServer())
+      .get('/api/person/search?queryString=Usui')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(searched.body.some((p: any) => p.id === author.id)).toBe(true);
+
+    // 6. ColorScape rejects NaN / 'undefined' safely with empty palette (never 500)
+    const csPerson = await request(app.getHttpServer())
+      .get('/api/colorscape/person?personId=undefined')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(csPerson.body).toEqual({ primary: '', secondary: '' });
+
+    const csSeries = await request(app.getHttpServer())
+      .get('/api/colorscape/series?seriesId=undefined')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(csSeries.body).toEqual({ primary: '', secondary: '' });
+
+    // 7. Invalid non-numeric IDs on catalog/collection/reading-list endpoints return 404 (never 500 NaN)
+    await request(app.getHttpServer()).get('/api/volume?volumeId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
+    await request(app.getHttpServer()).get('/api/chapter?chapterId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
+    await request(app.getHttpServer()).get('/api/collection/single?collectionId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
+    await request(app.getHttpServer()).get('/api/readinglist?readingListId=abc').set('Authorization', `Bearer ${adminToken}`).expect(404);
   });
 });

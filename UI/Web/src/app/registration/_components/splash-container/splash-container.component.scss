@@ -23,6 +23,32 @@
         inset: 0;
         opacity: var(--login-background-opacity);
         pointer-events: none;
+        transition: opacity 300ms ease;
+    }
+
+    &.has-webgl::before {
+        opacity: 0;
+    }
+
+    .splash-three-scene {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        overflow: hidden;
+    }
+
+    .splash-scrim {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background: radial-gradient(
+            circle at 50% 48%,
+            rgba(11, 15, 13, 0.2) 0%,
+            rgba(11, 15, 13, 0.42) 60%,
+            rgba(9, 13, 11, 0.62) 100%
+        );
     }
 
     > .row {
@@ -82,6 +108,7 @@
         }
         .brand-home-link h2 {
             margin-left: 0;
+            white-space: nowrap;
         }
     }
 
@@ -92,10 +119,21 @@
     .card {
         background-color: var(--login-card-bg-color);
         color: #fff;
+        width: 100%;
         max-width: 18.75rem;
         border-width: var(--login-card-border-width);
         border-style: var(--login-card-border-style);
         border-color: var(--login-card-border-color);
+
+        @media (min-width: 768px) {
+            max-width: 27.5rem;
+            padding: 1.5rem 1.75rem !important;
+        }
+
+        @media (min-width: 1200px) {
+            max-width: 28.5rem;
+            padding: 1.75rem 2rem !important;
+        }
 
         &:focus {
             border: 0.125rem solid white;
@@ -115,6 +153,12 @@
 
         .card-text {
             font-family: "EBGaramond", "Helvetica Neue", sans-serif;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &::before {
+            transition: none;
         }
     }
 }

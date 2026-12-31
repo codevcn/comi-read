@@ -134,6 +134,12 @@
   font-size: 0.8rem;
 }
 
+.nav-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
 // Remove any hover code around the dropdown menu
 :host ::ng-deep {
   .dropdown-toggle:hover, .dropdown-toggle:active, .show {

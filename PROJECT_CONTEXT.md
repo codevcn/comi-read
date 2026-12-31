@@ -1,7 +1,8 @@
 # `PROJECT_CONTEXT.md` — Comi Read Single-File AI Context
 
 > **Purpose:** Single-file technical onboarding reference for **Comi Read** (`comi-read`). Read this file once to understand the full architecture, modules, contracts, runtime behavior, guardrails, quirks, build/test workflows, and backlog **without scanning the entire codebase**. Open linked source/spec files only for the subsystem you are asked to modify.
-> **Baseline snapshot:** Repository commit `c4a20e6` (`main`), package version `0.9.2-2` (`APP_CONFIG.version = '0.9.2.2'`). Whenever a change alters modules, routes, entities, env vars, contracts, or guardrails, keep this file synchronized alongside `docs/`.
+> **Baseline snapshot:** `main` @ `8866c92` (`2026-12-31`), backend `0.9.2-2` (`APP_CONFIG.version = '0.9.2.2'`), desktop client `0.4.2`.
+> **Scaling rule:** Keep this file lean — store durable architecture, contracts, invariants, and non-obvious quirks only; **replace** stale lines instead of appending history. Put UI tweaks, CLI flag tables, release notes, and per-run test counts in `docs/`, `client-desktop/README.md`, and `CHANGELOG.md`.
 
 ---
 
@@ -14,8 +15,8 @@
   - `contracts/upstream/parity-manifest.json` tracks `593` upstream items (`575` API operations + `18` non-API items; baseline audit counts `29 VERIFIED`, `521 IMPLEMENTED`, `43 BLOCKED` without live .NET oracle).
 - **Stack Summary:**
   - **Backend (`server-nest/`):** NestJS 11 (`@nestjs/platform-express` / Express 5), TypeORM `0.3.25`, `better-sqlite3` `12` (WAL), custom `ws` SignalR JSON v1 gateway, `@nestjs/schedule` cron, `chokidar` folder watcher, `sharp`/`yauzl`/`node-unrar-js`/`tar`/`pdf-lib`/`fast-xml-parser`/`archiver`.
-  - **Web UI (`UI/Web/`):** Angular `22.1` **zoneless** SPA (`provideZonelessChangeDetection()`), standalone components, signals, Bootstrap `5.3.8`, `@ng-bootstrap/ng-bootstrap` `21`, `@jsverse/transloco` (`43` locales), `@microsoft/signalr` `10`, `ngx-extended-pdf-viewer`, `echarts`.
-  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.4.0`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.4.0.exe`) with built-in GitHub Releases self-update (`SHA-256` verified).
+  - **Web UI (`UI/Web/`):** Angular `22.1` **zoneless** SPA (`provideZonelessChangeDetection()`), standalone components, signals, Bootstrap `5.3.8`, `@ng-bootstrap/ng-bootstrap` `21`, `@jsverse/transloco` (`43` locales), `@microsoft/signalr` `10`, `ngx-extended-pdf-viewer`, `echarts`, `gsap`, `three`.
+  - **Desktop Client (`client-desktop/`):** C++20 static core `comi_ingest_core` + `comiread-cli.exe` + `comiread-gui.exe` (unified SemVer **`0.4.2`** in `CMakeLists.txt`, propagated via `COMIREAD_CLIENT_VERSION` & `cmake/app.rc.in` `VERSIONINFO`), built with **Qt 6** (`Core`, `Network`, `Widgets`, `Test`) + vendored `miniz` via MSYS2 UCRT64 (`Ninja` + `g++`) and Windows SChannel TLS. Packaged as `onedir` bundle + Inno Setup 6 installer (`ComiRead-Setup-0.4.2.exe`) with built-in GitHub Releases self-update (`SHA-256` verified).
 
 ---
 
@@ -48,7 +49,7 @@ comi-read/
 │   ├── src/modules/      # `admin/`, `auth/`, `catalog/`, `health/`, `ingest/`, `integrations/`, `library/`, `reader/`, `scanner/`, `scheduler/`
 │   ├── src/scripts/      # `migrate-from-kavita.ts` (read-only SQLite migrator with SHA-256 verification)
 │   └── test/             # `unit/core.spec.ts`, `contract/manifest-audit.spec.ts`, `e2e/{comi-read,community-libraries,ingest,rbac-registration-upload}.e2e.spec.ts`
-├── UI/Web/               # Angular 22 SPA (`src/main.ts`, `src/app/app-routing.module.ts`, `proxy.conf.json`)
+├── UI/Web/               # Angular 22 SPA (`src/main.ts`, `src/app/app-routing.module.ts`, `landing/`, `nav/`, `proxy.conf.json`)
 ├── client-desktop/       # C++20 Qt 6 + vendored `miniz` (`CMakeLists.txt`, `CMakePresets.json`, `src/{core,cli,gui}/`, `tests/test_core.cpp`)
 ├── brand-kit/            # Mascot Manga master PNG/SVG/fav/ICO artifacts (`brand-kit.json`, `logos/`, `favicons/`, `installer/`)
 ├── contracts/upstream/   # Immutable `openapi.json` + `parity-manifest.json`
@@ -197,6 +198,8 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
   - Localization (`43` languages in `UI/Web/src/assets/langs/`, including `en.json` and `vi.json`): run `npm run cache-locale` before `ng build` or `ng serve`.
   - Interceptors (`UI/Web/src/app/_interceptors/`): `jwtInterceptor`, `clientInfoInterceptor`, `errorInterceptor` (handles 401 refresh; suppresses bogus error toast on initial unauthenticated redirect to `/login`; login splash uses `100dvh` overflow-clean layout).
   - Avatar cache busting (`ImageService`): appends `&v=` tracked in `localStorage['comiread-user-cover-versions']`.
+  - **Public Landing Page `/` (`CR-13`, `src/app/landing/`):** Lazy-loaded outside `authGuard` (authenticated users redirect to `/home`), bilingual VI/EN, reader-facing open reading & upload community framing (plain-language copy without technical/CLI jargon; single extensible multi-OS uploader helper download card under `#upload` linking to `ComiRead-Setup-0.4.2.exe` for Windows), and keeps all library content behind login with server-side `X-Robots-Tag: noindex,nofollow`. Uses local `gsap` + lazy shared `three` scene (`src/app/shared/three/hero-three-scene.ts`, `mode: 'hero'` on `/` and `mode: 'ambient'` with strong GSAP `quickTo` pointer parallax on all 6 `app-splash-container` auth screens, keeping solid `#212121` auth card & CSS fallback under `prefers-reduced-motion`); auth/splash brand header links back to `/`.
+  - Shared inline SVGs (from `iconify-cli`, no standalone icon asset files) are used for the landing language switcher and `src/app/nav/_components/nav-menu-icon/` (shared by desktop dropdown and mobile `NavLinkModalComponent`).
   - Settings & attribution: `preference-nav.component.ts` & `settings.component.html` expose `/settings#admin-original-project` to **all** authenticated users; `#admin-kavitaplus` redirects automatically.
 - **Design & Branding ([DESIGN.md](DESIGN.md), [brand-kit/](brand-kit/)):**
   - Dark-first theme (`UI/Web/src/theme/themes/dark.scss`): `--bs-body-bg: #1f2020`, live body `#212529`, navbar `#000000`, primary emerald `#4ac694` (`#3B9E76`/`#338A67`/`#25624A`), secondary `#6c757d` / alt `#424c72`, ColorScape cover-derived ambient RGB variables.
@@ -206,17 +209,16 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 
 ## 8. Desktop Client (`client-desktop/`)
 
-- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.4.0`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
+- **Build System:** CMake `>=3.21` + `Ninja` + MSYS2 UCRT64 (`client-desktop/CMakePresets.json` assumes `D:/Programs-ver-Later/msys64/ucrt64` unless updated). Static lib `comi_ingest_core` (zero GUI dependency) + `comiread-cli.exe` (`0.4.2`) + `comiread-gui.exe` (WIN32) + Qt Test (`test_comi_core`). Uses Windows native SChannel TLS (`qschannelbackend`; OpenSSL DLL explicitly pruned).
 - **Security & Storage ([browser_auth.cpp](client-desktop/src/core/browser_auth.cpp), [config_store.cpp](client-desktop/src/core/config_store.cpp)):**
   - RFC 8252 + OIDC + PKCE (`S256`) loopback listener on `127.0.0.1:0`, non-loopback servers require HTTPS (`isSecureServerUrl`), cryptographic RS256 `id_token` + JWKS verification (`exp`/`iat`/`iss`/`aud`/`nonce`), OS credential storage in **Windows Credential Manager** (`ComiRead/Client/<profile>`, falling back to `QSettings` `ComiRead/ComiReadClient` on non-Windows).
+  - **CRITICAL Win32 / MinGW Quirks:** (1) MinGW-w64 `wincred.h` defines legacy `CRED_MAX_CREDENTIAL_BLOB_SIZE = 512`, which silently truncated Admin OIDC tokens — `config_store.cpp` enforces `2560` bytes (`5 * 512`) and `ConfigStore::save()` returns `bool` + `errorOut`; (2) Qt `QFileInfo::canonicalFilePath()` does not resolve NTFS junctions (`mklink /J`) on Windows — `input_adapter.cpp` uses `CreateFileW(FILE_FLAG_BACKUP_SEMANTICS)` + `GetFinalPathNameByHandleW()` + `FILE_ATTRIBUTE_REPARSE_POINT`.
 - **Input Modes & Folder Conventions ([input_adapter.cpp](client-desktop/src/core/input_adapter.cpp)):**
-  - File inputs: `.cbz`, `.zip`, `.epub`, `.pdf` (infers series name from archive filename if `--series` omitted).
-  - Directory inputs (`--mode auto | cbz | images | kannimy`): `kannimy` requires `series.json` (`schema_version` starting with `kannimy-series/`) and reads `output/<chapter>/<variant>/translated/` (injecting optional `000_cover.*` + `ComicInfo.xml`); `images` packs either direct image files in a folder or 1 subfolder per chapter (`naturalCompare` sorting).
-- **CLI & GUI Features:**
-  - `comiread-cli.exe`: commands `auth (login|status|logout)`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config (set|show|clear)`, `update` (`--check`, `--yes`, `--download-only`, `--to`, `--include-prerelease`, `--no-cache`, `--interactive`, `--close-gui`, `--keep-installer`, `--exit-code`); flags `--profile`, `--server`, `--library`, `--input`, `--out`, `--mode`, `--series`, `--chapter`, `--variant`, `--session`, `--chunk-mb`, `--overwrite`, `--wait-scan`, `--no-browser`, `--dry-run`, `--json`. `--help` documents `COMI_INGEST_KEY`, input modes, URL rules, update notes, and exit codes `0..5`/`10`; AI-agent & user reference lives in `client-desktop/README.md` (staged into `{app}\README.md`).
-  - `comiread-gui.exe` (`main_window.cpp`): login gate -> workspace stack, live `/api/ingest/libraries` dropdown, drag-and-drop queue, folder auto-watch (`5s` `m_watchDebounce`), system tray controller with real `forceQuit()`, bottom-right status-bar version label (`v<COMIREAD_CLIENT_VERSION>`) + manual update check + `24h` silent background check + pre-login/workspace update banners, dark `.qss`, embedded `app-icon.ico` + `VERSIONINFO`.
-  - Self-updater (`app_updater.cpp`): GitHub Releases API (`codevcn/comi-read`), `ETag` + TTL cache in INI `[updates]`, strict HTTPS host allowlist across manual redirects, mandatory `SHA-256` verification from `assets[].digest`, `installMode` (`installed | portable | dev`) & UAC elevation handling (`ShellExecuteExW("runas")`), and detached Inno Setup launcher (`/RELAUNCHGUI=1` for GUI).
-  - Windows installer (`scripts/installer/comi-read.iss`): Inno Setup 6 `onedir` setup (`ComiRead-Setup-0.4.0.exe`) installing both CLI & GUI, default per-user (`%LOCALAPPDATA%\Programs\Comi Read`), duplicate-safe `REG_EXPAND_SZ` `PATH` add/remove + `WM_SETTINGCHANGE`, credential preservation across upgrades/uninstall, optional `/RELAUNCHGUI=1` post-upgrade relaunch.
+  - File inputs: `.cbz`, `.zip`, `.epub`, `.pdf`. Directory inputs (`auto | cbz | images | kannimy`): `kannimy` requires `series.json` (`kannimy-series/`), reads `output/<chapter>/[variant/]translated/`, parses underscore decimals (`chapter_12_5` → `12.5`), prefers `chapters/<ch>/chapter.json` `chapter_number` unless `--chapter` overrides, supports fail-closed `--chapter-dir <name>`, and enforces canonical containment on `cover_filename`, `chapter.json`, and `output/<chapter-dir>`.
+- **CLI, GUI, Updater & Installer:**
+  - `comiread-cli.exe` (`auth`, `capabilities`, `libraries`, `pack`, `upload`, `resume`, `config`, `update`) — see [client-desktop/README.md](client-desktop/README.md) as the SSOT for all flags, JSON shapes, `COMI_INGEST_KEY`, and exit codes `0..5`/`10` (do not duplicate the flag table here).
+  - `comiread-gui.exe` (`main_window.cpp`): default server placeholder `https://comiread.yangyry.site`, login gate -> workspace, live library dropdown, drag-and-drop queue, folder auto-watch (`5s` debounce), tray with `forceQuit()`, status-bar version + `24h` background update check + pre-login/workspace update banners.
+  - Self-updater (`app_updater.cpp`) & Inno Setup 6 (`scripts/installer/comi-read.iss`): GitHub Releases API (`codevcn/comi-read`) with `ETag`/TTL cache, HTTPS host allowlist, mandatory `SHA-256` from `assets[].digest`, `installed | portable | dev` detection, UAC elevation, detached `/RELAUNCHGUI=1` relaunch; `ComiRead-Setup-0.4.2.exe` (`onedir`, per-user default, duplicate-safe `PATH`, preserves credentials).
 
 ---
 
@@ -232,7 +234,7 @@ npm run build
 npx jest --config jest.config.cjs --runInBand
 npm run test:unit        # test/unit/core.spec.ts
 npm run test:contract    # test/contract/manifest-audit.spec.ts
-npm run test:e2e         # test/e2e/{comi-read,ingest,rbac-registration-upload}.e2e.spec.ts
+npm run test:e2e         # test/e2e/{comi-read,community-libraries,ingest,rbac-registration-upload}.e2e.spec.ts
 npm run migration:show
 
 # Angular production bundle & hot-reload dev proxy (cwd: UI/Web/)
@@ -242,7 +244,7 @@ npm run start-proxy      # proxies /api, /hubs, /oidc to http://localhost:5000
 
 # Windows desktop client build, ctest & packaging (PowerShell, repo root)
 .\scripts\package-client-win.ps1                    # outputs dist/comi-read-client/ (~83 MB)
-.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.4.0.exe
+.\scripts\package-client-win.ps1 -BuildInstaller    # also builds dist/installer/ComiRead-Setup-0.4.2.exe
 .\scripts\package-client-win.ps1 -SkipBuild -BuildInstaller
 
 # VPS deploy & rollback (PowerShell, repo root; PM2 app 'comi-read' + Nginx + Certbot)
@@ -254,8 +256,8 @@ npm run start-proxy      # proxies /api, /hubs, /oidc to http://localhost:5000
 npm run migrate:kavita -- --source ./kavita-copy.db --target ./config/comi-read.db --dry-run
 ```
 
-- **Production / VPS Ops Notes (`deploy/vps/`):** PM2 (`ecosystem.config.cjs`) runs `/opt/node22/bin/node` (`max_memory_restart: '512M'`) with host-only `.env` (`0600`), health-checks `GET http://127.0.0.1:5000/api/Health` -> `Ok`, keeps `3` releases, and leaves any co-hosted services (e.g. separate PM2 apps on other ports) untouched. Nginx (`nginx-comi-read.conf.template`) disables buffering (`proxy_request_buffering off`, `client_max_body_size 32m`, `300s` timeouts) on `/api/ingest/` and upgrades WebSockets (`3600s`) on `/hubs/`. Always hard-refresh open browser tabs after deploying new hashed Angular bundles.
-- **Verification Limits:** Local dev hosts without `.NET SDK` or `Docker` cannot execute a live upstream `.NET` differential oracle or container build (`compose.yaml` / `server-nest/Dockerfile`) — report those gaps explicitly. Current verified automated suites (`c4a20e6`): Jest `5/5` suites (`30/30` tests pass) and C++ `ctest` (`1/1` pass).
+- **Production / VPS Ops Notes (`deploy/vps/`):** Public production domain is `https://comiread.yangyry.site` (no host IP/SSH key committed). PM2 (`ecosystem.config.cjs`) runs `/opt/node22/bin/node` (`max_memory_restart: '512M'`) with host-only `.env` (`0600`), health-checks `GET http://127.0.0.1:5000/api/Health` -> `Ok`, keeps `3` releases, and leaves any co-hosted services (e.g. separate PM2 apps on other ports) untouched. Nginx (`nginx-comi-read.conf.template`) disables buffering (`proxy_request_buffering off`, `client_max_body_size 32m`, `300s` timeouts) on `/api/ingest/` and upgrades WebSockets (`3600s`) on `/hubs/`. Always hard-refresh open browser tabs after deploying new hashed Angular bundles.
+- **Verification Limits:** Local dev hosts without `.NET SDK` or `Docker` cannot execute a live upstream `.NET` differential oracle or container build (`compose.yaml` / `server-nest/Dockerfile`) — report those gaps explicitly. Test suites: `6` Jest spec files (`server-nest/test/`) and `test_comi_core` Qt Test (`client-desktop/tests/test_core.cpp`); see [CHANGELOG.md](CHANGELOG.md) or run them directly for current counts.
 
 ---
 
@@ -268,7 +270,7 @@ npm run migrate:kavita -- --source ./kavita-copy.db --target ./config/comi-read.
   - **ADR-0004:** RFC 8252 browser login + OIDC (`id_token` RS256) + PKCE (`S256`) + Windows Credential Manager (`ComiRead/Client/<profile>`).
   - **ADR-0005:** DB-backed `RoleInclusions` DAG, `Assign` anti-escalation, public registration, invite removal, isolated multi-tenant personal libraries (`max 5`).
 - **Active Backlog ([docs/roadmap.md](docs/roadmap.md), aligned with [docs/VISION.md](docs/VISION.md)):**
-  - *Phase 1 (Community & VPS):* `CR-12` Per-user storage/file quotas + disk alerts · `CR-13` Public landing page `/` (content stays behind auth + `noindex`).
+  - *Phase 1 (Community & VPS):* `CR-12` Per-user storage/file quotas + disk alerts (`CR-13` public landing page `/` shipped).
   - *Phase 2 (Publishing & CLI):* `CR-14` Personal → Community promotion & trusted uploader grants · `CR-08` Optimize `comiread-cli.exe` & `comiread-gui.exe` · `CR-15` Lightweight Web Upload UI.
   - *Phase 3 (Hardening):* `CR-09` Standardized test suite · `CR-10` Optimize `ScannerService` · `CR-04` Load benchmark (20k pages) · `CR-03` Docker smoke test · `CR-06` `brand-kit/brand-guide.pdf` alignment · `CR-07` `Giới thiệu Kavita` vs. `About Kavita` label.
   - *Parked:* `CR-02` Live `.NET` differential parity (Kavita v0.9.2.2 frozen as baseline) · `CR-05` Optional external SaaS/IdP verification.
