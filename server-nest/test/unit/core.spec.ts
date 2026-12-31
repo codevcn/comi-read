@@ -10,6 +10,7 @@ import {
   normalizeSeriesName,
   resolveContainedPath,
 } from '../../src/common/path-safety';
+import { isBlockedIp, parseAndValidateRemoteUrl } from '../../src/common/safe-fetch';
 import { ArchiveService } from '../../src/infrastructure/media/archive.service';
 import { KavitaParser } from '../../src/modules/scanner/parser';
 
@@ -153,5 +154,58 @@ describe('ArchiveService XML security and age ratings', () => {
     const xxe = `<!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]><ComicInfo><Series>&xxe;</Series></ComicInfo>`;
     const xxeRes = svc.parseComicInfoXml(xxe);
     expect(xxeRes?.series ?? '').not.toContain('root:');
+  });
+});
+
+describe('SSRF safe-fetch URL and IP validation', () => {
+  it('blocks private, loopback, link-local, metadata, NAT64, and mapped IPv6 addresses', () => {
+    for (const bad of [
+      '127.0.0.1',
+      '10.0.0.5',
+      '172.16.0.1',
+      '192.168.1.10',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '224.0.0.1',
+      '::1',
+      '::',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      '64:ff9b::127.0.0.1',
+      '2002:7f00:1::',
+      'not-an-ip',
+    ]) {
+      expect(isBlockedIp(bad)).toBe(true);
+    }
+
+    for (const ok of ['104.18.32.7', '151.101.1.140', '8.8.8.8', '2606:4700:4700::1111']) {
+      expect(isBlockedIp(ok)).toBe(false);
+    }
+  });
+
+  it('allows clean public https image URLs and rejects unsafe schemes, ports, credentials, and local hosts', () => {
+    expect(parseAndValidateRemoteUrl('https://i.pinimg.com/1200x/2d/90/1d/2d901d31ba019ccca03f140fc1f83fdb.jpg').hostname).toBe('i.pinimg.com');
+    expect(parseAndValidateRemoteUrl('http://cdn.example.com:80/cover.jpg').protocol).toBe('http:');
+
+    for (const badUrl of [
+      '',
+      'file:///etc/passwd',
+      'ftp://example.com/a.jpg',
+      'https://user:pass@i.pinimg.com/a.jpg',
+      'http://localhost/a.jpg',
+      'http://foo.local/a.jpg',
+      'http://127.0.0.1/a.jpg',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::1]/a.jpg',
+      'https://i.pinimg.com:8443/a.jpg',
+      'http://10.0.0.1/a.jpg',
+    ]) {
+      expect(() => parseAndValidateRemoteUrl(badUrl)).toThrow();
+    }
   });
 });

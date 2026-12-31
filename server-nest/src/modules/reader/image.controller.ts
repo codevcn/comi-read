@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  Inject,
   NotFoundException,
   Post,
   Query,
@@ -18,7 +19,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import archiver from 'archiver';
 import type { Response } from 'express';
 import { In, Repository } from 'typeorm';
-import { sanitizeFileName } from '../../common/path-safety';
+import { APP_CONFIG, AppConfig } from '../../config/app-config';
+import { resolveContainedPath, sanitizeFileName } from '../../common/path-safety';
 import {
   AppUser,
   AppUserBookmark,
@@ -40,6 +42,7 @@ import { AccessControlService, AuthenticatedRequest } from '../auth/auth.guards'
 @Controller('api/Image')
 export class ImageController {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @InjectRepository(ImageFile) private readonly imageFileRepo: Repository<ImageFile>,
     @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
@@ -154,10 +157,28 @@ export class ImageController {
 
   @Get('cover-upload')
   async coverUpload(@Res() res: Response, @Query('filename') filename: string) {
-    if (!filename) throw new NotFoundException('Missing filename');
-    const fp = this.storage.resolveCoverPath(path.basename(filename));
-    const buf = await fsp.readFile(fp);
-    res.setHeader('Content-Type', this.imageService.getContentTypeForFile(fp));
+    const safeName = path.basename(String(filename ?? '').trim());
+    if (!safeName || safeName === '.' || safeName === '..') {
+      throw new NotFoundException('Missing filename');
+    }
+    let resolvedPath: string | null = null;
+    try {
+      const stagedPath = resolveContainedPath(this.config.tempDir, safeName);
+      if (fs.existsSync(stagedPath)) resolvedPath = stagedPath;
+    } catch {
+      resolvedPath = null;
+    }
+    if (!resolvedPath) {
+      const coverPath = this.storage.resolveCoverPath(safeName);
+      if (fs.existsSync(coverPath)) resolvedPath = coverPath;
+    }
+    if (!resolvedPath) {
+      throw new NotFoundException('Cover upload not found');
+    }
+    const buf = await fsp.readFile(resolvedPath);
+    res.setHeader('Content-Type', this.imageService.getContentTypeForFile(resolvedPath));
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(buf);
   }
 
@@ -195,6 +216,7 @@ export class ImageController {
 @Controller('api/ColorScape')
 export class ColorScapeController {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     @InjectRepository(ImageFile) private readonly imageFileRepo: Repository<ImageFile>,
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
     @InjectRepository(Volume) private readonly volumeRepo: Repository<Volume>,

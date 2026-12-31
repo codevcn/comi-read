@@ -26,6 +26,7 @@ import type { Response } from 'express';
 import { In, Repository } from 'typeorm';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { resolveContainedPath } from '../../common/path-safety';
+import { fetchRemoteImageSafe } from '../../common/safe-fetch';
 import { PolicyConstants } from '../../common/constants';
 import { paginateArray } from '../../common/pagination';
 import { AgeRating, ImageKind, ImageOrigin, ServerSettingKey } from '../../common/enums';
@@ -871,11 +872,33 @@ export class UploadController {
     return img.id;
   }
 
+  private async stageCoverBuffer(buf: Buffer): Promise<string> {
+    if (buf.length === 0 || buf.length > 10 * 1024 * 1024) {
+      throw new BadRequestException('Image file must be between 1 byte and 10 MB');
+    }
+    let ext: string;
+    try {
+      const info = await this.imageService.validateAndInspectImage(buf);
+      ext = info.ext;
+    } catch {
+      throw new BadRequestException('Uploaded file is not a valid supported image');
+    }
+
+    await fs.promises.mkdir(this.config.tempDir, { recursive: true });
+    const tempFileName = `cover_${crypto.randomUUID()}${ext}`;
+    const tempPath = resolveContainedPath(this.config.tempDir, tempFileName);
+    await fs.promises.writeFile(tempPath, buf);
+    return tempFileName;
+  }
+
   @Post('upload-by-url')
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
-  byUrl() {
-    throw new BadRequestException('Remote URL fetch restricted for SSRF safety');
+  async byUrl(@Body() body: { url?: string }, @Res() res: Response) {
+    const rawUrl = String(body?.url ?? '').trim();
+    const buf = await fetchRemoteImageSafe(rawUrl);
+    const tempFileName = await this.stageCoverBuffer(buf);
+    res.status(200).type('text/plain').send(tempFileName);
   }
 
   @Post('upload-by-file')
@@ -893,20 +916,7 @@ export class UploadController {
       throw new BadRequestException('Expected multipart file upload or base64 image payload');
     }
 
-    if (buf.length === 0 || buf.length > 10 * 1024 * 1024) {
-      throw new BadRequestException('Image file must be between 1 byte and 10 MB');
-    }
-    try {
-      const dim = await this.imageService.getImageDimensions(buf);
-      if (!dim.width || !dim.height) throw new Error('empty');
-    } catch {
-      throw new BadRequestException('Uploaded file is not a valid supported image');
-    }
-
-    await fs.promises.mkdir(this.config.tempDir, { recursive: true });
-    const tempFileName = `cover_${crypto.randomUUID()}.bin`;
-    const tempPath = resolveContainedPath(this.config.tempDir, tempFileName);
-    await fs.promises.writeFile(tempPath, buf);
+    const tempFileName = await this.stageCoverBuffer(buf);
     res.status(200).type('text/plain').send(tempFileName);
   }
 

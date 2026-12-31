@@ -1046,4 +1046,52 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
     expect(afterSecond.body.writers).toEqual([]);
     expect(afterSecond.body.translators.map((p: any) => p.name)).toEqual(['QA Translator']);
   });
+
+  it('T-041: upload-by-url blocks SSRF targets and cover-upload serves staged temp images with image MIME', async () => {
+    for (const url of [
+      'http://127.0.0.1/secret.jpg',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::1]/secret.jpg',
+      'http://localhost/secret.jpg',
+      'file:///etc/passwd',
+      'https://user:pass@example.com/cover.jpg',
+      'https://example.com:8443/cover.jpg',
+    ]) {
+      await request(app.getHttpServer())
+        .post('/api/upload/upload-by-url')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ url })
+        .expect(400);
+    }
+
+    // Regular non-admin user cannot invoke upload-by-url
+    await request(app.getHttpServer())
+      .post('/api/upload/upload-by-url')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ url: 'https://i.pinimg.com/1200x/2d/90/1d/2d901d31ba019ccca03f140fc1f83fdb.jpg' })
+      .expect(403);
+
+    // Staged upload-by-file gets proper image extension and is readable via /api/Image/cover-upload
+    const png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW1EAAAAASUVORK5CYII=';
+    const staged = await request(app.getHttpServer())
+      .post('/api/upload/upload-by-file')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ url: `data:image/png;base64,${png1x1}` })
+      .expect(200);
+    const filename = staged.text;
+    expect(filename).toMatch(/^cover_[0-9a-f-]+\.png$/i);
+
+    const preview = await request(app.getHttpServer())
+      .get(`/api/Image/cover-upload?filename=${encodeURIComponent(filename)}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(String(preview.headers['content-type'] ?? '')).toContain('image/png');
+    expect(preview.headers['x-content-type-options']).toBe('nosniff');
+
+    // Missing staged file returns 404 (not 500 ENOENT)
+    await request(app.getHttpServer())
+      .get('/api/Image/cover-upload?filename=does-not-exist.png')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+  });
 });

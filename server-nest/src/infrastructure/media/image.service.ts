@@ -124,6 +124,27 @@ export class ImageService {
     return { width: meta.width ?? 0, height: meta.height ?? 0 };
   }
 
+  async validateAndInspectImage(input: Buffer): Promise<{ width: number; height: number; format: string; ext: string }> {
+    const meta = await sharp(input, { failOn: 'error', limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    const width = meta.width ?? 0;
+    const height = meta.height ?? 0;
+    const format = String(meta.format ?? '').toLowerCase();
+    const extMap: Record<string, string> = {
+      png: '.png',
+      jpeg: '.jpg',
+      jpg: '.jpg',
+      webp: '.webp',
+      gif: '.gif',
+      avif: '.avif',
+      tiff: '.tiff',
+    };
+    const ext = extMap[format];
+    if (!width || !height || !ext) {
+      throw new Error('Unsupported or invalid raster image');
+    }
+    return { width, height, format, ext };
+  }
+
   async calculateColors(input: Buffer): Promise<{ primaryColor: string; secondaryColor: string }> {
     try {
       const stats = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
