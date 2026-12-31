@@ -312,18 +312,46 @@ describe('LibrarySeries (N–N) & Add Comic to Library E2E', () => {
     expect(checkList.body[0].isHomeLibrary).toBe(false);
 
     // Bob now sees Top Views in Community Shelf (series/v2 filter, search, jump-bar, direct GET)
+    // CRITICAL: Bob must receive effective accessible libraryId (sysSharedLib), never private sysLibA!
     const libV2 = await request(app.getHttpServer())
       .post('/api/Series/v2')
       .set('Authorization', `Bearer ${bobToken}`)
       .send({ statements: [{ field: 19, comparison: 0, value: String(sysSharedLib) }] })
       .expect(200);
     expect(libV2.body.map((s: any) => s.id)).toEqual([topViews.id]);
+    expect(libV2.body[0].libraryId).toBe(sysSharedLib);
+    expect(libV2.body[0].libraryName).toBe('Community Shelf');
+    expect(libV2.body[0].isVirtualLink).toBe(true);
+
+    // Admin filtering by sysSharedLib also stays in sysSharedLib while preserving isVirtualLink=true for RemoveFromLibrary
+    const adminLibV2 = await request(app.getHttpServer())
+      .post('/api/Series/v2')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ statements: [{ field: 19, comparison: 0, value: String(sysSharedLib) }] })
+      .expect(200);
+    expect(adminLibV2.body[0].libraryId).toBe(sysSharedLib);
+    expect(adminLibV2.body[0].libraryName).toBe('Community Shelf');
+    expect(adminLibV2.body[0].isVirtualLink).toBe(true);
+
+    // Bob's unfiltered all-v2 & search also resolve to sysSharedLib (no leak of sysLibA)
+    const bobAllV2 = await request(app.getHttpServer())
+      .post('/api/Series/all-v2')
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({})
+      .expect(200);
+    const bobTop = bobAllV2.body.find((s: any) => s.id === topViews.id);
+    expect(bobTop).toBeDefined();
+    expect(bobTop.libraryId).toBe(sysSharedLib);
+    expect(bobTop.isVirtualLink).toBe(true);
 
     const searchRes = await request(app.getHttpServer())
       .get('/api/Search/search?queryString=Top%20Views')
       .set('Authorization', `Bearer ${bobToken}`)
       .expect(200);
-    expect(searchRes.body.series.map((s: any) => s.seriesId)).toContain(topViews.id);
+    const searchMatch = searchRes.body.series.find((s: any) => s.seriesId === topViews.id);
+    expect(searchMatch).toBeDefined();
+    expect(searchMatch.libraryId).toBe(sysSharedLib);
+    expect(searchMatch.libraryName).toBe('Community Shelf');
 
     const jumpRes = await request(app.getHttpServer())
       .get(`/api/Library/jump-bar?libraryId=${sysSharedLib}`)
@@ -331,10 +359,26 @@ describe('LibrarySeries (N–N) & Add Comic to Library E2E', () => {
       .expect(200);
     expect(jumpRes.body).toEqual([{ key: 'T', title: 'T', size: 1 }]);
 
-    await request(app.getHttpServer())
+    const bobSeries = await request(app.getHttpServer())
       .get(`/api/Series/${topViews.id}`)
       .set('Authorization', `Bearer ${bobToken}`)
       .expect(200);
+    expect(bobSeries.body.libraryId).toBe(sysSharedLib);
+    expect(bobSeries.body.libraryName).toBe('Community Shelf');
+    expect(bobSeries.body.isVirtualLink).toBe(true);
+
+    const bobCanOpenReturnedLib = await request(app.getHttpServer())
+      .get(`/api/Users/has-library-access?libraryId=${bobSeries.body.libraryId}`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .expect(200);
+    expect(bobCanOpenReturnedLib.body).toBe(true);
+
+    const adminSeries = await request(app.getHttpServer())
+      .get(`/api/Series/${topViews.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(adminSeries.body.libraryId).toBe(sysLibA);
+    expect(adminSeries.body.isVirtualLink).toBe(false);
 
     // Cannot unlink from primary/home library
     await request(app.getHttpServer())

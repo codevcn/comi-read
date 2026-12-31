@@ -219,7 +219,13 @@ export class SeriesController {
     private readonly scanner: ScannerService,
   ) {}
 
-  private toSeriesDto(s: Series, pagesRead = 0, libraryName = '') {
+  private toSeriesDto(
+    s: Series,
+    pagesRead = 0,
+    libraryName = '',
+    effectiveLibraryId?: number,
+    isVirtualLink = false,
+  ) {
     return {
       id: s.id,
       name: s.name,
@@ -237,8 +243,9 @@ export class SeriesController {
       nameLocked: s.nameLocked,
       coverImageLocked: s.coverImageLocked,
       wordCount: s.wordCount,
-      libraryId: s.libraryId,
+      libraryId: effectiveLibraryId ?? s.libraryId,
       libraryName,
+      isVirtualLink,
       minHoursToRead: s.minHoursToRead,
       maxHoursToRead: s.maxHoursToRead,
       avgHoursToRead: s.avgHoursToRead,
@@ -315,6 +322,7 @@ export class SeriesController {
     let series = authorized;
 
     // Apply basic filter statements if provided
+    let preferredLibraryIds: number[] = [];
     const statements: Array<{ field: number; comparison: number; value: string }> = body?.statements ?? [];
     for (const st of statements) {
       const val = String(st.value ?? '').trim().toLowerCase();
@@ -323,6 +331,7 @@ export class SeriesController {
         series = series.filter((s) => s.name.toLowerCase().includes(val) || s.localizedName.toLowerCase().includes(val));
       } else if (st.field === 19 /* Libraries */) {
         const ids = val.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+        if (ids.length > 0) preferredLibraryIds = ids;
         series = series.filter((s) => {
           const libSet = membership.get(s.id);
           return ids.some((id) => Boolean(libSet?.has(id)));
@@ -347,9 +356,19 @@ export class SeriesController {
 
     const total = series.length;
     const paged = series.slice((page - 1) * size, page * size);
-    const progMap = await this.getProgressMap(req.user!.userId, paged.map((s) => s.id));
+    const [progMap, effMap] = await Promise.all([
+      this.getProgressMap(req.user!.userId, paged.map((s) => s.id)),
+      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, {
+        isAdmin: req.user!.isAdmin,
+        preferredLibraryIds,
+        membership,
+      }),
+    ]);
     setPaginationHeader(res, page, size, total);
-    return paged.map((s) => this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? ''));
+    return paged.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
   }
 
   @Post('v2')
@@ -378,9 +397,15 @@ export class SeriesController {
       .filter((s) => s.library?.includeInDashboard !== false)
       .sort((a, b) => b.createdUtc.localeCompare(a.createdUtc));
     const paged = list.slice((page - 1) * size, page * size);
-    const progMap = await this.getProgressMap(req.user!.userId, paged.map((s) => s.id));
+    const [progMap, effMap] = await Promise.all([
+      this.getProgressMap(req.user!.userId, paged.map((s) => s.id)),
+      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin }),
+    ]);
     setPaginationHeader(res, page, size, list.length);
-    return paged.map((s) => this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? ''));
+    return paged.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
   }
 
   @Post('recently-updated-series')
@@ -397,10 +422,12 @@ export class SeriesController {
       .filter((s) => s.library?.includeInDashboard !== false)
       .sort((a, b) => b.lastChapterAddedUtc.localeCompare(a.lastChapterAddedUtc));
     const paged = list.slice((page - 1) * size, page * size);
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin });
     setPaginationHeader(res, page, size, list.length);
     // UI SeriesService.getRecentlyUpdatedSeries expects SeriesGroup[]
     const out = [];
     for (const s of paged) {
+      const eff = effMap.get(s.id);
       const vol = await this.volumeRepo.findOne({ where: { seriesId: s.id }, relations: { chapters: true }, order: { minNumber: 'DESC' } });
       const ch = vol?.chapters?.[0];
       out.push({
@@ -410,8 +437,8 @@ export class SeriesController {
         localizedSeriesName: s.localizedName || s.name,
         created: s.lastChapterAddedUtc || s.created,
         title: ch?.titleName || ch?.range || s.name,
-        libraryId: s.libraryId,
-        libraryType: s.library?.type ?? 0,
+        libraryId: eff?.libraryId ?? s.libraryId,
+        libraryType: eff?.libraryType ?? s.library?.type ?? 0,
         volumeId: vol?.id ?? 0,
         chapterId: ch?.id ?? 0,
         format: s.format,
@@ -442,8 +469,12 @@ export class SeriesController {
       return read > 0 && read < s.pages;
     });
     const paged = inProgress.slice((page - 1) * size, page * size);
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin });
     setPaginationHeader(res, page, size, inProgress.length);
-    return paged.map((s) => this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? ''));
+    return paged.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
   }
 
   @Post('remove-from-on-deck')
@@ -466,12 +497,15 @@ export class SeriesController {
     const targetId = req.user!.isAdmin && userId ? Number(userId) : req.user!.userId;
     const list = await this.getAuthorizedSeries(req);
     const progMap = await this.getProgressMap(targetId, list.map((s) => s.id));
-    const rows = list
-      .filter((s) => {
-        const read = progMap.get(s.id) ?? 0;
-        return read > 0 && read < s.pages;
-      })
-      .map((s) => this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? ''));
+    const matched = list.filter((s) => {
+      const read = progMap.get(s.id) ?? 0;
+      return read > 0 && read < s.pages;
+    });
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, matched, { isAdmin: req.user!.isAdmin });
+    const rows = matched.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
     const page = Math.max(1, Number(pageNumber) || 1);
     const size = Math.max(1, Number(pageSize) || 20);
     setPaginationHeader(res, page, size, rows.length);
@@ -483,8 +517,14 @@ export class SeriesController {
   async seriesByIds(@Req() req: AuthenticatedRequest, @Body() body: { seriesIds: number[] }) {
     const requested = new Set(body.seriesIds ?? []);
     const allowed = (await this.getAuthorizedSeries(req)).filter((s) => requested.has(s.id));
-    const progMap = await this.getProgressMap(req.user!.userId, allowed.map((s) => s.id));
-    return allowed.map((s) => this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? ''));
+    const [progMap, effMap] = await Promise.all([
+      this.getProgressMap(req.user!.userId, allowed.map((s) => s.id)),
+      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, allowed, { isAdmin: req.user!.isAdmin }),
+    ]);
+    return allowed.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
   }
 
   @Get('volumes')
@@ -761,12 +801,18 @@ export class SeriesController {
     if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, id, req.user))) {
       throw new ForbiddenException('Access denied');
     }
-    const rels = await this.relationRepo.find({ where: { seriesId: id }, relations: { targetSeries: true } });
-    const allowedTargets = new Map<number, any>();
+    const rels = await this.relationRepo.find({ where: { seriesId: id }, relations: { targetSeries: { library: true } } });
+    const allowedSeries: Series[] = [];
     for (const r of rels) {
       if (r.targetSeries && (await this.accessControl.hasAccessToSeries(req.user!.userId, r.targetSeriesId, req.user))) {
-        allowedTargets.set(r.targetSeriesId, this.toSeriesDto(r.targetSeries));
+        allowedSeries.push(r.targetSeries);
       }
+    }
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, allowedSeries, { isAdmin: req.user!.isAdmin });
+    const allowedTargets = new Map<number, any>();
+    for (const ts of allowedSeries) {
+      const eff = effMap.get(ts.id);
+      allowedTargets.set(ts.id, this.toSeriesDto(ts, 0, eff?.libraryName ?? ts.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false));
     }
     const pick = (kind: RelationKind) =>
       rels.filter((r) => r.relationKind === kind && allowedTargets.has(r.targetSeriesId)).map((r) => allowedTargets.get(r.targetSeriesId));
@@ -908,12 +954,17 @@ export class SeriesController {
       setPaginationHeader(res, page, size, 0);
       return [];
     }
-    const visible = [];
+    const allowedItems: Series[] = [];
     for (const s of col.items ?? []) {
       if (await this.accessControl.hasAccessToSeries(req.user!.userId, s.id, req.user)) {
-        visible.push(this.toSeriesDto(s, 0, s.library?.name ?? ''));
+        allowedItems.push(s);
       }
     }
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, allowedItems, { isAdmin: req.user!.isAdmin });
+    const visible = allowedItems.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
     setPaginationHeader(res, page, size, visible.length);
     return visible.slice((page - 1) * size, page * size);
   }
@@ -924,7 +975,11 @@ export class SeriesController {
     const ids = [...new Set(anns.map((a) => a.seriesId))];
     if (ids.length === 0) return [];
     const allowed = (await this.getAuthorizedSeries(req)).filter((s) => ids.includes(s.id));
-    return allowed.map((s) => this.toSeriesDto(s, 0, s.library?.name ?? ''));
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, allowed, { isAdmin: req.user!.isAdmin });
+    return allowed.map((s) => {
+      const eff = effMap.get(s.id);
+      return this.toSeriesDto(s, 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
+    });
   }
 
   @Get('next-expected')
@@ -982,8 +1037,11 @@ export class SeriesController {
     }
     const s = await this.seriesRepo.findOne({ where: { id: seriesId }, relations: { library: true } });
     if (!s) throw new NotFoundException('Series not found');
-    const progMap = await this.getProgressMap(req.user!.userId, [s.id]);
-    return this.toSeriesDto(s, progMap.get(s.id) ?? 0, s.library?.name ?? '');
+    const [progMap, eff] = await Promise.all([
+      this.getProgressMap(req.user!.userId, [s.id]),
+      this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, s, req.user),
+    ]);
+    return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff.libraryName || (s.library?.name ?? ''), eff.libraryId, eff.isVirtualLink);
   }
 
   @Delete(':seriesId')
@@ -1182,18 +1240,26 @@ export class SearchController {
     const readingLists = (await this.rlRepo.find({ where: [{ appUserId: req.user!.userId }, { promoted: true }] }))
       .filter((r) => r.title.toLowerCase().includes(q));
 
+    const topSeries = series.slice(0, 50);
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, topSeries, {
+      isAdmin: req.user!.isAdmin,
+      allowedLibraryIds: allowedLibs,
+    });
     return {
       libraries: libs.map((l) => ({ id: l.id, name: l.name, type: l.type })),
-      series: series.slice(0, 50).map((s) => ({
-        seriesId: s.id,
-        name: s.name,
-        originalName: s.originalName,
-        localizedName: s.localizedName,
-        sortName: s.sortName,
-        format: s.format,
-        libraryId: s.libraryId,
-        libraryName: s.library?.name ?? '',
-      })),
+      series: topSeries.map((s) => {
+        const eff = effMap.get(s.id);
+        return {
+          seriesId: s.id,
+          name: s.name,
+          originalName: s.originalName,
+          localizedName: s.localizedName,
+          sortName: s.sortName,
+          format: s.format,
+          libraryId: eff?.libraryId ?? s.libraryId,
+          libraryName: eff?.libraryName ?? s.library?.name ?? '',
+        };
+      }),
       collections: [],
       readingLists: readingLists.slice(0, 20),
       persons: persons.slice(0, 20),
@@ -1208,20 +1274,22 @@ export class SearchController {
 
   @Get('series-for-chapter')
   async seriesForChapter(@Req() req: AuthenticatedRequest, @Query('chapterId') chapterId: string) {
-    const ch = await this.chapterRepo.findOne({ where: { id: Number(chapterId) }, relations: { volume: { series: true } } });
+    const ch = await this.chapterRepo.findOne({ where: { id: Number(chapterId) }, relations: { volume: { series: { library: true } } } });
     if (!ch || !(await this.accessControl.hasAccessToSeries(req.user!.userId, ch.volume.seriesId, req.user))) {
       throw new NotFoundException();
     }
-    return ch.volume.series;
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, ch.volume.series, req.user);
+    return { ...ch.volume.series, libraryId: eff.libraryId };
   }
 
   @Get('series-for-mangafile')
   async seriesForMangaFile(@Req() req: AuthenticatedRequest, @Query('mangaFileId') id: string) {
-    const mf = await this.fileRepo.findOne({ where: { id: Number(id) }, relations: { chapter: { volume: { series: true } } } });
+    const mf = await this.fileRepo.findOne({ where: { id: Number(id) }, relations: { chapter: { volume: { series: { library: true } } } } });
     if (!mf || !(await this.accessControl.hasAccessToSeries(req.user!.userId, mf.chapter.volume.seriesId, req.user))) {
       throw new NotFoundException();
     }
-    return mf.chapter.volume.series;
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, mf.chapter.volume.series, req.user);
+    return { ...mf.chapter.volume.series, libraryId: eff.libraryId };
   }
 
   @Get('chapters-by-series')

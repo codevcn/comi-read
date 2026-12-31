@@ -374,40 +374,44 @@ export class PersonController {
       }),
       this.progressRepo.find({ where: { appUserId: req.user!.userId, seriesId: In(targetIds) } }),
     ]);
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, seriesRows, { isAdmin: req.user!.isAdmin });
     const progMap = new Map<number, number>();
     for (const p of progs) {
       progMap.set(p.seriesId, (progMap.get(p.seriesId) ?? 0) + p.pagesRead);
     }
-    return seriesRows.map((s) => ({
-      id: s.id,
-      name: s.name,
-      originalName: s.originalName,
-      localizedName: s.localizedName,
-      sortName: s.sortName,
-      pages: s.pages,
-      pagesRead: progMap.get(s.id) ?? 0,
-      userRating: 0,
-      hasUserRated: false,
-      format: s.format,
-      created: s.created,
-      sortNameLocked: s.sortNameLocked,
-      localizedNameLocked: s.localizedNameLocked,
-      nameLocked: s.nameLocked,
-      coverImageLocked: s.coverImageLocked,
-      wordCount: s.wordCount,
-      libraryId: s.libraryId,
-      libraryName: s.library?.name ?? '',
-      minHoursToRead: s.minHoursToRead,
-      maxHoursToRead: s.maxHoursToRead,
-      avgHoursToRead: s.avgHoursToRead,
-      folderPath: s.folderPath,
-      lowestFolderPath: s.lowestFolderPath,
-      lastChapterAdded: s.lastChapterAdded,
-      lastChapterAddedUtc: s.lastChapterAddedUtc,
-      coverImage: s.coverImageFileId ? `series-${s.id}` : null,
-      dontMatch: s.dontMatch,
-      isBlacklisted: s.isBlacklisted,
-    }));
+    return seriesRows.map((s) => {
+      const eff = effMap.get(s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        originalName: s.originalName,
+        localizedName: s.localizedName,
+        sortName: s.sortName,
+        pages: s.pages,
+        pagesRead: progMap.get(s.id) ?? 0,
+        userRating: 0,
+        hasUserRated: false,
+        format: s.format,
+        created: s.created,
+        sortNameLocked: s.sortNameLocked,
+        localizedNameLocked: s.localizedNameLocked,
+        nameLocked: s.nameLocked,
+        coverImageLocked: s.coverImageLocked,
+        wordCount: s.wordCount,
+        libraryId: eff?.libraryId ?? s.libraryId,
+        libraryName: eff?.libraryName ?? s.library?.name ?? '',
+        minHoursToRead: s.minHoursToRead,
+        maxHoursToRead: s.maxHoursToRead,
+        avgHoursToRead: s.avgHoursToRead,
+        folderPath: s.folderPath,
+        lowestFolderPath: s.lowestFolderPath,
+        lastChapterAdded: s.lastChapterAdded,
+        lastChapterAddedUtc: s.lastChapterAddedUtc,
+        coverImage: s.coverImageFileId ? `series-${s.id}` : null,
+        dontMatch: s.dontMatch,
+        isBlacklisted: s.isBlacklisted,
+      };
+    });
   }
 
   @Get('chapters-by-role')
@@ -450,14 +454,20 @@ export class PersonController {
       this.progressRepo.find({ where: { appUserId: req.user!.userId, chapterId: In(chapterIds) } }),
     ]);
     const progMap = new Map(progs.map((p) => [p.chapterId, p.pagesRead]));
-    return chapters.map((ch) => ({
-      ...toChapterDto(ch, progMap.get(ch.id) ?? 0),
-      seriesId: ch.volume?.seriesId ?? 0,
-      libraryId: ch.volume?.series?.libraryId ?? 0,
-      libraryType: ch.volume?.series?.library?.type ?? 0,
-      volumeTitle: ch.volume?.name ?? '',
-      seriesName: ch.volume?.series?.name ?? '',
-    }));
+    const chSeries = chapters.map((ch) => ch.volume?.series).filter((s): s is Series => Boolean(s));
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, chSeries, { isAdmin: req.user!.isAdmin });
+    return chapters.map((ch) => {
+      const ser = ch.volume?.series;
+      const eff = ser ? effMap.get(ser.id) : undefined;
+      return {
+        ...toChapterDto(ch, progMap.get(ch.id) ?? 0),
+        seriesId: ch.volume?.seriesId ?? 0,
+        libraryId: eff?.libraryId ?? 0,
+        libraryType: eff?.libraryType ?? 0,
+        volumeTitle: ch.volume?.name ?? '',
+        seriesName: ser?.name ?? '',
+      };
+    });
   }
 
   @Get('coversdb-image') coversDbImage() { return null; }
@@ -560,6 +570,7 @@ export class ReviewController {
   constructor(
     @InjectRepository(AppUserRating) private readonly seriesRatingRepo: Repository<AppUserRating>,
     @InjectRepository(AppUserChapterRating) private readonly chapterRatingRepo: Repository<AppUserChapterRating>,
+    private readonly accessControl: AccessControlService,
   ) {}
 
   @Post('series')
@@ -609,30 +620,35 @@ export class ReviewController {
       : { appUserId: Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : req.user!.userId };
     const rows = await this.seriesRatingRepo.find({
       where,
-      relations: { appUser: true, series: true },
+      relations: { appUser: true, series: { library: true } },
     });
     const q = (filterQuery ?? '').trim().toLowerCase();
     const minRating = rating !== undefined ? Number(rating) : 0;
-    return rows
+    const filtered = rows
       .filter((r) => Boolean(r.review))
       .filter((r) => !q || (r.review ?? '').toLowerCase().includes(q) || (r.series?.name ?? '').toLowerCase().includes(q))
-      .filter((r) => !Number.isFinite(minRating) || minRating <= 0 || r.rating >= minRating)
-      .map((r) => ({
+      .filter((r) => !Number.isFinite(minRating) || minRating <= 0 || r.rating >= minRating);
+    const reviewSeries = filtered.map((r) => r.series).filter((s): s is Series => Boolean(s));
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, reviewSeries, { isAdmin: req.user!.isAdmin });
+    return filtered.map((r) => {
+      const eff = r.series ? effMap.get(r.series.id) : undefined;
+      return {
         id: r.id,
         seriesId: r.seriesId,
         chapterId: null,
-        libraryId: r.series?.libraryId ?? 0,
+        libraryId: eff?.libraryId ?? 0,
         username: r.appUser?.userName ?? '',
         body: r.review ?? '',
         rating: r.rating,
         score: r.rating,
-        series: r.series,
+        series: r.series ? { ...r.series, libraryId: eff?.libraryId ?? 0 } : r.series,
         createdUtc: r.createdUtc
           ? (r.createdUtc.includes('T') ? r.createdUtc : `${r.createdUtc.replace(' ', 'T')}Z`)
           : new Date().toISOString(),
         writers: [],
         isExternal: false,
-      }));
+      };
+    });
   }
 
   @Get('my-series')

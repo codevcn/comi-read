@@ -188,6 +188,126 @@ export class AccessControlService {
     return rows.map((r) => r.libraryId);
   }
 
+  /**
+   * Resolves an accessible effective library (id/name/type) for each series so
+   * non-admin users linked via `LibrarySeries` never get routed to a private
+   * home library (e.g. `library/1`) and bounced back to `/home` by `libraryAccessGuard`.
+   * Physical `Series.libraryId` in DB remains untouched for scanner & analytics.
+   */
+  async resolveEffectiveLibraryMap(
+    userId: number,
+    seriesList: Array<{ id: number; libraryId: number; library?: { id?: number; name?: string; type?: number } | null }>,
+    options?: {
+      isAdmin?: boolean;
+      preferredLibraryIds?: number[];
+      allowedLibraryIds?: number[];
+      membership?: Map<number, Set<number>>;
+    },
+  ): Promise<Map<number, { libraryId: number; libraryName: string; libraryType: number; isVirtualLink: boolean }>> {
+    const out = new Map<number, { libraryId: number; libraryName: string; libraryType: number; isVirtualLink: boolean }>();
+    if (seriesList.length === 0) return out;
+
+    const isAdmin = Boolean(options?.isAdmin);
+    const allowedIds = options?.allowedLibraryIds ?? (await this.getAccessibleLibraryIds(userId, isAdmin));
+    const allowedSet = new Set(allowedIds);
+    const preferred = (options?.preferredLibraryIds ?? []).filter((id) => Number.isInteger(id) && id > 0 && allowedSet.has(id));
+
+    const needMembershipIds = new Set<number>();
+    for (const s of seriesList) {
+      if (preferred.length > 0 || !allowedSet.has(s.libraryId)) {
+        needMembershipIds.add(s.id);
+      }
+    }
+
+    let membership = options?.membership;
+    if (!membership && needMembershipIds.size > 0 && allowedIds.length > 0) {
+      const rows = await this.librarySeriesRepo.find({
+        where: { seriesId: In([...needMembershipIds]), libraryId: In(allowedIds) },
+        select: { libraryId: true, seriesId: true },
+      });
+      membership = new Map<number, Set<number>>();
+      for (const r of rows) {
+        let set = membership.get(r.seriesId);
+        if (!set) {
+          set = new Set<number>();
+          membership.set(r.seriesId, set);
+        }
+        set.add(r.libraryId);
+      }
+    }
+
+    const chosenIdBySeries = new Map<number, number>();
+    const missingMetaLibIds = new Set<number>();
+
+    for (const s of seriesList) {
+      let chosenId = 0;
+      const memberLibs = membership?.get(s.id);
+
+      if (preferred.length > 0) {
+        const hit = preferred.find((pid) => memberLibs?.has(pid));
+        if (hit !== undefined) chosenId = hit;
+      }
+      if (chosenId === 0 && allowedSet.has(s.libraryId)) {
+        chosenId = s.libraryId;
+      }
+      if (chosenId === 0 && memberLibs && memberLibs.size > 0) {
+        const accessibleMembers = [...memberLibs].filter((lid) => allowedSet.has(lid)).sort((a, b) => a - b);
+        if (accessibleMembers.length > 0) chosenId = accessibleMembers[0];
+      }
+      if (chosenId === 0 && isAdmin) {
+        chosenId = s.libraryId;
+      }
+
+      chosenIdBySeries.set(s.id, chosenId);
+      if (chosenId > 0 && (!s.library || chosenId !== s.libraryId || !s.library.name)) {
+        missingMetaLibIds.add(chosenId);
+      }
+    }
+
+    const libInfoMap = new Map<number, { name: string; type: number }>();
+    if (missingMetaLibIds.size > 0) {
+      const libs = await this.libraryRepo.find({
+        where: { id: In([...missingMetaLibIds]) },
+        select: { id: true, name: true, type: true },
+      });
+      for (const l of libs) {
+        libInfoMap.set(l.id, { name: l.name, type: l.type });
+      }
+    }
+
+    for (const s of seriesList) {
+      const chosenId = chosenIdBySeries.get(s.id) ?? 0;
+      const fromRelation = chosenId === s.libraryId ? s.library : null;
+      const fetched = libInfoMap.get(chosenId);
+      out.set(s.id, {
+        libraryId: chosenId,
+        libraryName: fromRelation?.name ?? fetched?.name ?? '',
+        libraryType: fromRelation?.type ?? fetched?.type ?? 0,
+        isVirtualLink: chosenId > 0 && chosenId !== s.libraryId,
+      });
+    }
+
+    return out;
+  }
+
+  async resolveEffectiveLibraryForSeries(
+    userId: number,
+    series: { id: number; libraryId: number; library?: { id?: number; name?: string; type?: number } | null },
+    principal?: Partial<AuthenticatedPrincipal>,
+    preferredLibraryIds?: number[],
+  ): Promise<{ libraryId: number; libraryName: string; libraryType: number; isVirtualLink: boolean }> {
+    const isAdmin = principal?.isAdmin ?? (await this.isUserAdmin(userId));
+    const map = await this.resolveEffectiveLibraryMap(userId, [series], { isAdmin, preferredLibraryIds });
+    return (
+      map.get(series.id) ?? {
+        libraryId: isAdmin ? series.libraryId : 0,
+        libraryName: isAdmin ? series.library?.name ?? '' : '',
+        libraryType: isAdmin ? series.library?.type ?? 0 : 0,
+        isVirtualLink: false,
+      }
+    );
+  }
+
   async hasAccessToSeries(
     userId: number,
     seriesId: number,

@@ -35,6 +35,7 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
   hasUserRated: boolean;
   libraryId: number;
   libraryName: string;
+  isVirtualLink?: boolean;
   /**
    * DateTime the entity was created
    */

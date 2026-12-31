@@ -81,6 +81,7 @@ export class BookController {
       pages = Math.max(1, meta.pageCount);
     }
     this.analytics.trackChapterOpen(req.user!.userId, ch.volume.seriesId, ch.volume.series.libraryId);
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, ch.volume.series, req.user);
     return {
       bookTitle,
       seriesId: ch.volume.seriesId,
@@ -89,7 +90,7 @@ export class BookController {
       seriesName: ch.volume.series.name,
       chapterNumber: ch.range,
       volumeNumber: ch.volume.name,
-      libraryId: ch.volume.series.libraryId,
+      libraryId: eff.libraryId,
       pages,
       isSpecial: ch.isSpecial,
       subtitle: ch.titleName ?? '',

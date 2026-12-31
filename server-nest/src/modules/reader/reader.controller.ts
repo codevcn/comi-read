@@ -185,6 +185,7 @@ export class ReaderController {
 
     const doublePairs = this.computeDoublePairs(pageDimensions);
     this.analytics.trackChapterOpen(req.user!.userId, series.id, series.libraryId);
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, series, req.user);
 
     return {
       chapterNumber: chapter.range,
@@ -193,8 +194,8 @@ export class ReaderController {
       seriesName: series.name,
       seriesFormat: series.format,
       seriesId: series.id,
-      libraryId: series.libraryId,
-      libraryType: 0,
+      libraryId: eff.libraryId,
+      libraryType: eff.libraryType,
       chapterTitle: chapter.titleName || chapter.title || chapter.range,
       pages: chapter.pages,
       fileName: files[0]?.fileName ?? '',
@@ -414,12 +415,17 @@ export class ReaderController {
         lastModifiedUtc: null,
       };
     }
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(
+      req.user!.userId,
+      { id: p.seriesId, libraryId: p.libraryId },
+      req.user,
+    );
     return {
       volumeId: p.volumeId,
       chapterId: p.chapterId,
       pageNum: p.pagesRead,
       seriesId: p.seriesId,
-      libraryId: p.libraryId,
+      libraryId: eff.libraryId,
       bookScrollId: p.bookScrollId,
       lastModifiedUtc: p.lastModifiedUtc,
     };
@@ -759,13 +765,15 @@ export class ReaderController {
   async allBookmarks(@Req() req: AuthenticatedRequest) {
     const bookmarks = await this.bookmarkRepo.find({
       where: { appUserId: req.user!.userId },
-      relations: { series: true },
+      relations: { series: { library: true } },
       order: { createdUtc: 'DESC' },
     });
+    const bmSeries = bookmarks.map((b) => b.series).filter((s): s is Series => Boolean(s));
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, bmSeries, { isAdmin: req.user!.isAdmin });
     return bookmarks.map((b) => ({
       ...b,
       seriesName: b.series?.name ?? '',
-      libraryId: b.series?.libraryId ?? 0,
+      libraryId: (b.series ? effMap.get(b.series.id)?.libraryId : undefined) ?? 0,
     }));
   }
 
@@ -809,7 +817,8 @@ export class ReaderController {
       throw new NotFoundException('Series not found');
     }
     const pages = await this.bookmarkRepo.count({ where: { appUserId: req.user!.userId, seriesId: s.id } });
-    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: s.libraryId, pages, pageDimensions: [], doublePairs: {} };
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, s, req.user);
+    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: eff.libraryId, pages, pageDimensions: [], doublePairs: {} };
   }
 
   // Personal Table of Contents (PTOC)
@@ -885,6 +894,7 @@ export class ReaderController {
     series: Series,
     chapters: Chapter[],
     fullReread: boolean,
+    reqUser?: AuthenticatedRequest['user'],
   ) {
     if (chapters.length === 0) {
       throw new NotFoundException('No chapters found');
@@ -908,13 +918,14 @@ export class ReaderController {
     }
     const daysSinceLastRead = latestMs > 0 ? Math.max(0, Math.floor((Date.now() - latestMs) / 86_400_000)) : 0;
 
+    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(userId, series, reqUser);
     return {
       shouldPrompt: allRead,
       timePrompt: false,
       fullReread,
       daysSinceLastRead,
-      chapterOnContinue: this.toRereadChapter(series.libraryId, series, continueChapter),
-      chapterOnReread: this.toRereadChapter(series.libraryId, series, firstChapter),
+      chapterOnContinue: this.toRereadChapter(eff.libraryId, series, continueChapter),
+      chapterOnReread: this.toRereadChapter(eff.libraryId, series, firstChapter),
     };
   }
 
@@ -924,10 +935,10 @@ export class ReaderController {
     if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, sId, req.user))) {
       throw new ForbiddenException('Access denied');
     }
-    const series = await this.seriesRepo.findOne({ where: { id: sId } });
+    const series = await this.seriesRepo.findOne({ where: { id: sId }, relations: { library: true } });
     if (!series) throw new NotFoundException('Series not found');
     const chapters = await this.getOrderedChaptersForSeries(sId);
-    return this.buildRereadPrompt(req.user!.userId, series, chapters, true);
+    return this.buildRereadPrompt(req.user!.userId, series, chapters, true, req.user);
   }
 
   @Get('prompt-reread/volume')
@@ -942,14 +953,14 @@ export class ReaderController {
     }
     const vol = await this.volumeRepo.findOne({
       where: { id: vId },
-      relations: { series: true, chapters: true },
+      relations: { series: { library: true }, chapters: true },
     });
     if (!vol || !vol.series) throw new NotFoundException('Volume not found');
     if (seriesId && vol.seriesId !== Number(seriesId)) {
       throw new NotFoundException('Volume does not belong to series');
     }
     const chapters = [...(vol.chapters ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.minNumber - b.minNumber);
-    return this.buildRereadPrompt(req.user!.userId, vol.series, chapters, true);
+    return this.buildRereadPrompt(req.user!.userId, vol.series, chapters, true, req.user);
   }
 
   @Get('prompt-reread/chapter')
@@ -958,6 +969,6 @@ export class ReaderController {
     @Query('chapterId') chapterId: string,
   ) {
     const { chapter } = await this.resolveChapterWithFiles(req.user, Number(chapterId));
-    return this.buildRereadPrompt(req.user!.userId, chapter.volume.series, [chapter], false);
+    return this.buildRereadPrompt(req.user!.userId, chapter.volume.series, [chapter], false, req.user);
   }
 }

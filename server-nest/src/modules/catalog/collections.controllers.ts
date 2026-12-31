@@ -227,58 +227,64 @@ export class ReadingListController {
       relations: { chapter: { volume: { series: { library: true } } } },
       order: { order: 'ASC' },
     });
-    const allowed = [];
+    const allowedItems = [];
     for (const item of items) {
       if (await this.accessControl.hasAccessToSeries(req.user!.userId, item.seriesId, req.user)) {
-        const ch = item.chapter;
-        const vol = ch?.volume;
-        const ser = vol?.series;
-        allowed.push({
-          id: item.id,
-          order: item.order,
-          chapterId: item.chapterId,
-          volumeId: item.volumeId,
-          seriesId: item.seriesId,
-          seriesName: ser?.name ?? '',
-          seriesSortName: ser?.sortName ?? ser?.name ?? '',
-          seriesFormat: ser?.format ?? 0,
-          libraryId: ser?.libraryId ?? 0,
-          libraryType: ser?.library?.type ?? 0,
-          libraryName: ser?.library?.name ?? '',
-          chapterNumber: ch?.range ?? '',
-          volumeNumber: vol?.name ?? '',
-          title: ch?.titleName || ch?.range || '',
-          summary: ch?.summary ?? '',
-          releaseDate: ch?.releaseDate ?? '',
-          pages: ch?.pages ?? 0,
-          pagesTotal: ch?.pages ?? 0,
-          pagesRead: 0,
-          chapter: ch
-            ? {
-                id: ch.id,
-                range: ch.range,
-                titleName: ch.titleName ?? '',
-                minNumber: ch.minNumber,
-                maxNumber: ch.maxNumber,
-                sortOrder: ch.sortOrder,
-                pages: ch.pages,
-                isSpecial: ch.isSpecial,
-                releaseDate: ch.releaseDate,
-                summary: ch.summary ?? '',
-              }
-            : null,
-          volume: vol
-            ? {
-                id: vol.id,
-                name: vol.name,
-                minNumber: vol.minNumber,
-                maxNumber: vol.maxNumber,
-                seriesId: vol.seriesId,
-              }
-            : null,
-        });
+        allowedItems.push(item);
       }
     }
+    const itemSeries = allowedItems.map((i) => i.chapter?.volume?.series).filter((s): s is Series => Boolean(s));
+    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, itemSeries, { isAdmin: req.user!.isAdmin });
+    const allowed = allowedItems.map((item) => {
+      const ch = item.chapter;
+      const vol = ch?.volume;
+      const ser = vol?.series;
+      const eff = ser ? effMap.get(ser.id) : undefined;
+      return {
+        id: item.id,
+        order: item.order,
+        chapterId: item.chapterId,
+        volumeId: item.volumeId,
+        seriesId: item.seriesId,
+        seriesName: ser?.name ?? '',
+        seriesSortName: ser?.sortName ?? ser?.name ?? '',
+        seriesFormat: ser?.format ?? 0,
+        libraryId: eff?.libraryId ?? 0,
+        libraryType: eff?.libraryType ?? 0,
+        libraryName: eff?.libraryName ?? '',
+        chapterNumber: ch?.range ?? '',
+        volumeNumber: vol?.name ?? '',
+        title: ch?.titleName || ch?.range || '',
+        summary: ch?.summary ?? '',
+        releaseDate: ch?.releaseDate ?? '',
+        pages: ch?.pages ?? 0,
+        pagesTotal: ch?.pages ?? 0,
+        pagesRead: 0,
+        chapter: ch
+          ? {
+              id: ch.id,
+              range: ch.range,
+              titleName: ch.titleName ?? '',
+              minNumber: ch.minNumber,
+              maxNumber: ch.maxNumber,
+              sortOrder: ch.sortOrder,
+              pages: ch.pages,
+              isSpecial: ch.isSpecial,
+              releaseDate: ch.releaseDate,
+              summary: ch.summary ?? '',
+            }
+          : null,
+        volume: vol
+          ? {
+              id: vol.id,
+              name: vol.name,
+              minNumber: vol.minNumber,
+              maxNumber: vol.maxNumber,
+              seriesId: vol.seriesId,
+            }
+          : null,
+      };
+    });
     return allowed;
   }
 

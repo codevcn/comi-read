@@ -118,7 +118,7 @@ export class LibraryDetailComponent implements OnInit {
       requiredRoles: [Role.Library],
       children: [],
       shouldRender: (_action, entity) =>
-        this.canManageLibrary() && entity != null && entity.libraryId !== this.libraryId(),
+        this.canManageLibrary() && entity != null && (entity.isVirtualLink ?? entity.libraryId !== this.libraryId()),
       callback: (action, entity) => {
         if (!entity) return EMPTY;
         return from(this.confirmService.confirm(translate('add-comic-modal.confirm-remove', {series: entity.name, library: this.library().name}))).pipe(
