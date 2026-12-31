@@ -89,7 +89,7 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     titleKey: 'hero.vol-2-title',
     metaKey: 'hero.vol-2-meta',
     pageKey: 'hero.vol-2-page',
-    progress: 34,
+    progress: 45,
   },
   {
     id: 'manga',
@@ -98,7 +98,7 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     titleKey: 'hero.vol-1-title',
     metaKey: 'hero.vol-1-meta',
     pageKey: 'hero.vol-1-page',
-    progress: 68,
+    progress: 100,
   },
   {
     id: 'novel',
@@ -107,7 +107,7 @@ const SHOWCASE_VOLUMES: ShowcaseVolume[] = [
     titleKey: 'hero.vol-3-title',
     metaKey: 'hero.vol-3-meta',
     pageKey: 'hero.vol-3-page',
-    progress: 85,
+    progress: 100,
   },
 ];
 

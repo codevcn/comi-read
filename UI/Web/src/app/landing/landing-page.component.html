@@ -161,7 +161,7 @@
                     class="cr-sample-thumb" />
                   <div class="cr-sample-copy">
                     <span class="cr-format-pill">{{t(activeVolume().tagKey)}}</span>
-                    <strong>{{t(activeVolume().titleKey)}}</strong>
+                    <strong [title]="t(activeVolume().titleKey)">{{t(activeVolume().titleKey)}}</strong>
                     <span class="cr-sample-page">{{t(activeVolume().pageKey)}} · {{activeVolume().progress}}%</span>
                   </div>
                 </div>
