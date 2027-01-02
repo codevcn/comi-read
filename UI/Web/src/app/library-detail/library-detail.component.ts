@@ -181,6 +181,9 @@ export class LibraryDetailComponent implements OnInit {
       if (event.event === EVENTS.SeriesAdded || event.event === EVENTS.SeriesRemoved) {
         const changed = event.payload as SeriesAddedEvent | SeriesRemovedEvent;
         if (Number(changed.libraryId) === Number(this.libraryId())) this.loadPageSource.next(true);
+      } else if (event.event === EVENTS.ChapterRemoved || event.event === EVENTS.VolumeRemoved) {
+        const {seriesId} = event.payload as {seriesId: number};
+        if (this.series().some(series => series.id === seriesId)) this.loadPageSource.next(true);
       } else if (event.event === EVENTS.NotificationProgress) {
         const progressEvent = event.payload as NotificationProgressEvent;
         if (progressEvent.body.libraryName === this.library().name && progressEvent.eventType === 'ended') {

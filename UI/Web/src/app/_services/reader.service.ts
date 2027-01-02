@@ -1,5 +1,6 @@
 import {HttpClient} from '@angular/common/http';
-import {effect, inject, Injectable, signal} from '@angular/core';
+import {DestroyRef, effect, inject, Injectable, signal} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {DOCUMENT, Location} from '@angular/common';
 import {Router} from '@angular/router';
 import {environment} from '../../environments/environment';
@@ -40,6 +41,9 @@ import {RateReviewPrompt} from "../_models/readers/rate-review-prompt";
 import {ReadingProfile, ReadingProfileKind} from "../_models/preferences/reading-profiles";
 import {PublicationStatus} from "../_models/metadata/publication-status";
 import {ReviewService} from "./review.service";
+import {EVENTS, MessageHubService} from './message-hub.service';
+import {ChapterRemovedEvent} from '../_models/events/chapter-removed-event';
+import {SeriesRemovedEvent} from '../_models/events/series-removed-event';
 
 enum RereadPromptResult {
   Cancel = 0,
@@ -68,6 +72,24 @@ export class ReaderService {
   private readonly modalService = inject(ModalService);
   private readonly seriesService = inject(SeriesService);
   private readonly reviewService = inject(ReviewService);
+  private readonly messageHub = inject(MessageHubService);
+
+  watchCatalogRemoval(location: () => {libraryId: number; seriesId: number; chapterId: number}, destroyRef: DestroyRef) {
+    this.messageHub.messages$.pipe(takeUntilDestroyed(destroyRef)).subscribe(event => {
+      const {libraryId, seriesId, chapterId} = location();
+      if (event.event === EVENTS.ChapterRemoved) {
+        const removed = event.payload as ChapterRemovedEvent;
+        if (removed.seriesId === seriesId && (removed.chapterId === chapterId || removed.chapterIds?.includes(chapterId))) {
+          this.router.navigate(['library', libraryId, 'series', seriesId]);
+        }
+      } else if (event.event === EVENTS.SeriesRemoved) {
+        const removed = event.payload as SeriesRemovedEvent;
+        if (removed.seriesId === seriesId && (removed.catalogDeleted || removed.libraryId === libraryId)) {
+          this.router.navigate(['library', libraryId]);
+        }
+      }
+    });
+  }
 
   baseUrl = environment.apiUrl;
   encodedKey: string = '';

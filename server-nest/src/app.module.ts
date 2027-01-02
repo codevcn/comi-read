@@ -34,6 +34,7 @@ import {
   StreamController,
   VolumeController,
 } from './modules/catalog/catalog.controllers';
+import { CatalogDeletionService } from './modules/catalog/catalog-deletion.service';
 import {
   CblController,
   CollectionController,
@@ -218,6 +219,7 @@ export class AppModule implements OnModuleInit {
         RoleHierarchyService,
         AccessControlService,
         LandingCarouselService,
+        CatalogDeletionService,
         ScannerService,
         FolderWatchService,
         SchedulerService,

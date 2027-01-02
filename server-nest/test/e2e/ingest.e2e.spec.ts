@@ -7,9 +7,14 @@ import { Test } from '@nestjs/testing';
 import archiver from 'archiver';
 import sharp from 'sharp';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
-import { LibraryType } from '../../src/common/enums';
+import { LibraryType, ScanOutcome } from '../../src/common/enums';
+import { Chapter, MangaFile } from '../../src/infrastructure/database/entities';
+import { JobQueueService } from '../../src/infrastructure/queue/job-queue.service';
+import { IngestService } from '../../src/modules/ingest/ingest.service';
+import { ScannerService } from '../../src/modules/scanner/scanner.service';
 
 const TEST_INGEST_KEY = 'ingest-test-key-0123456789abcdef0123456789abcdef';
 
@@ -354,6 +359,152 @@ describe('IngestModule E2E', () => {
       .set('X-Ingest-Key', TEST_INGEST_KEY)
       .expect(200);
     expect(sha256(fs.readFileSync(path.join(mangaRoot, 'Test Manga', 'Test Manga Ch.01.cbz')))).toBe(sha256(cbzBuf2));
+  });
+
+  it('replaces hash-named chapter uploads without merging versions or losing the old archive on failure', async () => {
+    const queue = app.get(JobQueueService);
+    const db = app.get(DataSource);
+    const http = request(app.getHttpServer());
+    const stage = async (buf: Buffer, overwrite = false, hash = sha256(buf)) => {
+      const init = await http.post('/api/ingest/sessions').set('X-Ingest-Key', TEST_INGEST_KEY)
+        .send({ libraryId, fileName: hash + '.cbz', sha256: hash, overwrite, totalBytes: buf.length, chunkSize: buf.length })
+        .expect(200);
+      if (init.body.duplicate) return { duplicate: true, finalPath: init.body.finalPath };
+      const id = init.body.uploadId;
+      await http.put('/api/ingest/sessions/' + id + '/chunks/0').set('X-Ingest-Key', TEST_INGEST_KEY)
+        .set('Content-Type', 'application/octet-stream').send(buf).expect(200);
+      return { duplicate: false, complete: () => http.post('/api/ingest/sessions/' + id + '/complete')
+        .set('X-Ingest-Key', TEST_INGEST_KEY) };
+    };
+    const make = async (number: string, color: number) => {
+      const image = await createPng({ r: color, g: 40, b: 60 });
+      const buf = await createZipBuffer([
+        { name: 'ComicInfo.xml', content: '<ComicInfo><Series>Overwrite Fixture</Series><Volume>2</Volume><Number>' + number + '</Number></ComicInfo>' },
+        ...Array.from({ length: 26 }, (_, i) => ({ name: String(i).padStart(3, '0') + '.png', content: image })),
+      ]);
+      const hash = sha256(buf);
+      return { buf, image, hash, file: path.join(mangaRoot, hash, hash + '.cbz') };
+    };
+    const [a, b, c, sibling, decimal, invalid] = await Promise.all([
+      make('55', 20), make('55', 40), make('55', 60), make('55.5', 80), make('55.0', 100), make('55', 120),
+    ]);
+    const jobStatus = (id: number) => http.get('/api/ingest/jobs/' + id).set('X-Ingest-Key', TEST_INGEST_KEY).expect(200);
+    async function upload(fixture: typeof a, overwrite = false, expectedJob = 'completed') {
+      const queued = await (await stage(fixture.buf, overwrite)).complete!().expect(200);
+      expect(queued.body).toMatchObject({ status: 'accepted', libraryId, sha256: fixture.hash });
+      await queue.drainQueueForTests();
+      expect((await jobStatus(queued.body.jobId)).body.status).toBe(expectedJob);
+    }
+    const imageUrl = (id: number) => '/api/Reader/image?chapterId=' + id + '&page=1';
+    async function assertChapter(fixture: typeof a, existingId?: number) {
+      const file = await db.getRepository(MangaFile).findOneByOrFail({ filePath: fixture.file.replace(/\\/g, '/') });
+      const ch = await db.getRepository(Chapter).findOneByOrFail({ id: file.chapterId });
+      if (existingId !== undefined) expect(file.chapterId).toBe(existingId);
+      expect(ch.pages).toBe(26);
+      expect(await db.getRepository(MangaFile).countBy({ chapterId: ch.id })).toBe(1);
+      expect(fs.readFileSync(fixture.file)).toEqual(fixture.buf);
+      const info = await http.get('/api/Reader/chapter-info?chapterId=' + ch.id + '&includeDimensions=true')
+        .set('Authorization', 'Bearer ' + adminToken).expect(200);
+      expect(info.body).toMatchObject({ pages: 26, fileName: fixture.hash });
+      expect(info.body.pageDimensions).toHaveLength(26);
+      const image = await http.get(imageUrl(ch.id)).set('Authorization', 'Bearer ' + adminToken)
+        .expect('Cache-Control', 'private, no-cache').expect(200);
+      expect(image.body).toEqual(fixture.image);
+      return { id: ch.id, etag: image.headers.etag };
+    }
+
+    queue.setWorkersEnabled(false);
+    try {
+      await queue.drainQueueForTests();
+      await upload(a);
+      const old = await assertChapter(a);
+      const otherRoot = path.join(librariesRoot, 'overwrite-other-library');
+      fs.mkdirSync(otherRoot, { recursive: true });
+      const otherLibrary = await http.post('/api/Library/create').set('Authorization', 'Bearer ' + adminToken)
+        .send({ name: 'Overwrite Separate Library', type: LibraryType.Manga, folders: [otherRoot] }).expect(201);
+      const foreignFile = path.join(otherRoot, a.hash, a.hash + '.cbz');
+      fs.mkdirSync(path.dirname(foreignFile), { recursive: true });
+      fs.writeFileSync(foreignFile, a.buf);
+      await app.get(ScannerService).scanLibrary(otherLibrary.body.id);
+      const foreign = await db.getRepository(MangaFile).findOneByOrFail({ filePath: foreignFile.replace(/\\/g, '/') });
+      await upload(sibling);
+      const other = await assertChapter(sibling);
+      await upload(decimal);
+      const otherDecimal = await assertChapter(decimal);
+      expect(otherDecimal.id).not.toBe(old.id);
+      await (await stage(b.buf)).complete!().expect(409);
+      expect(fs.readFileSync(a.file)).toEqual(a.buf);
+      expect(fs.existsSync(b.file)).toBe(false);
+
+      await upload(b, true);
+      await assertChapter(b, old.id);
+      expect(fs.existsSync(path.dirname(a.file))).toBe(false);
+      expect(await db.getRepository(MangaFile).countBy({ filePath: a.file.replace(/\\/g, '/') })).toBe(0);
+      expect(await db.getRepository(MangaFile).findOneBy({ id: foreign.id })).not.toBeNull();
+      expect(fs.readFileSync(foreignFile)).toEqual(a.buf);
+      const revalidated = await http.get(imageUrl(old.id)).set('Authorization', 'Bearer ' + adminToken)
+        .set('If-None-Match', old.etag).expect(200);
+      expect(revalidated.body).toEqual(b.image);
+
+      await upload(c, true);
+      await assertChapter(c, old.id);
+      expect(fs.existsSync(path.dirname(b.file))).toBe(false);
+      const duplicate = await stage(c.buf, true);
+      expect(duplicate.duplicate).toBe(true);
+      expect(path.normalize(duplicate.finalPath)).toBe(c.file);
+
+      await (await stage(invalid.buf, true, 'a'.repeat(64))).complete!().expect(422);
+      const brokenZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00]);
+      await (await stage(brokenZip, true)).complete!().expect(400);
+      const move = jest.spyOn(app.get(IngestService) as any, 'moveAtomic').mockRejectedValueOnce(new Error('fixture move failure'));
+      try {
+        await upload(invalid, true, 'failed');
+      } finally {
+        move.mockRestore();
+      }
+      await assertChapter(c, old.id);
+      expect(fs.existsSync(invalid.file)).toBe(false);
+
+      const scanner = app.get(ScannerService);
+      const scanLibrary = scanner.scanLibrary.bind(scanner);
+      const scan = jest.spyOn(scanner, 'scanLibrary').mockImplementationOnce(async (...args) => ({
+        ...await scanLibrary(...args),
+        outcome: ScanOutcome.Failed,
+      }));
+      try {
+        await upload(invalid, true, 'failed');
+      } finally {
+        scan.mockRestore();
+      }
+      await assertChapter(c, old.id);
+      expect(fs.existsSync(invalid.file)).toBe(false);
+      await assertChapter(sibling, other.id);
+      await assertChapter(decimal, otherDecimal.id);
+
+      // Emulate two legacy copies already cataloged under the same chapter.
+      for (const legacy of [a, b]) {
+        fs.mkdirSync(path.dirname(legacy.file), { recursive: true });
+        fs.writeFileSync(legacy.file, legacy.buf);
+      }
+      await scanner.scanLibrary(libraryId, { scopedFolders: [path.dirname(a.file), path.dirname(b.file)] });
+      expect((await db.getRepository(Chapter).findOneByOrFail({ id: old.id })).pages).toBe(78);
+      await upload(invalid, true);
+      await assertChapter(invalid, old.id);
+      expect([a, b, c].every(fixture => !fs.existsSync(fixture.file))).toBe(true);
+
+      const [pendingA, pendingB] = await Promise.all([stage(a.buf, true), stage(b.buf, true)]);
+      const [first, second] = await Promise.all([pendingA.complete!().expect(200), pendingB.complete!().expect(200)]);
+      await (await stage(c.buf)).complete!().expect(409);
+      await queue.drainQueueForTests();
+      expect((await jobStatus(first.body.jobId)).body.status).toBe('completed');
+      expect((await jobStatus(second.body.jobId)).body.status).toBe('completed');
+      const [winner, loser] = first.body.jobId > second.body.jobId ? [a, b] : [b, a];
+      await assertChapter(winner, old.id);
+      expect(fs.existsSync(loser.file)).toBe(false);
+      expect(fs.existsSync(invalid.file)).toBe(false);
+    } finally {
+      queue.setWorkersEnabled(true);
+    }
   });
 
   it('rejects fake magic bytes, zip-slip entries, and invalid session IDs', async () => {

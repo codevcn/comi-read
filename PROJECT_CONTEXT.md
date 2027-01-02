@@ -3,7 +3,7 @@
 > **Purpose:** Single-file technical onboarding reference for **Comi Read** (`comi-read`). Read this file once to understand the full architecture, modules, contracts, runtime behavior, guardrails, quirks, build/test workflows, and backlog **without scanning the entire codebase**. Open linked source/spec files only for the subsystem you are asked to modify.
 > **Baseline snapshot:**
 > - **Repository:** https://github.com/codevcn/comi-read (branch `main`)
-> - **Commit:** `1157469aaf48edd9a540a8eb421c4ed8ec947635` (`2026-12-31T22:29:14+07:00`; plus uncommitted working-tree changes audited `2027-01-02`)
+> - **Commit:** `09dc9530d5a825cadba7279f4cc44d87b515d5e9` (`2027-01-02T11:52:14+07:00`; plus uncommitted working-tree changes audited `2027-01-02`)
 > - **Backend (`server-nest/`):** `0.9.2-2` (`APP_CONFIG.version = '0.9.2.2'`) — pinned to upstream **Kavita** `v0.9.2.2` (https://github.com/Kareadita/Kavita, ref `v0.9.2-5-g7acdd6beb`, commit `7acdd6beb24dac96c775f9f88b48868234e19efe`)
 > - **Desktop client (`client-desktop/`):** unified `0.4.2` (`COMIREAD_CLIENT_VERSION` in `CMakeLists.txt`) — `comiread-cli.exe` `0.4.2`, `comiread-gui.exe` `0.4.2`
 
@@ -58,7 +58,7 @@ comi-read/
 ├── contracts/upstream/   # Immutable `openapi.json` + `parity-manifest.json`
 ├── deploy/vps/           # `setup-vps.sh`, `ecosystem.config.cjs` (PM2), `nginx-comi-read.conf.template`
 ├── scripts/              # `dev-runner.js`, `deploy-vps.ps1`, `package-client-win.ps1`
-├── docs/                 # Living specs, ADRs (0001-0006), guides, `roadmap.md`, and `archive/`
+├── docs/                 # Living specs, ADRs (0001-0007), guides, `roadmap.md`, and `archive/`
 ├── upstream/Kavita/      # Read-only upstream C# reference repository (separate git clone)
 ├── compose.yaml          # Docker Compose (`comi-read` + optional `comi-read-worker` profile)
 ├── dev.cmd               # Windows local launcher
@@ -134,7 +134,7 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 | **`admin`** | `AdminController` (`api/Admin`), `ActivityController` (`api/Activity`), `PanelsController` (`api/Panels`), `SettingsController` (`api/Settings`), `ServerController` (`api/Server`), `StatsController` (`api/Stats`), `ThemeController` (`api/Theme`), `EmailController` (`api/Email`), `ManageController` (`api/Manage`), `AdminLandingHeroController` (`api/admin/landing-hero`), `AdminLandingCarouselController` (`api/admin/landing-carousel`), `AdminLandingShelfController` (`api/admin/landing-shelf`), `PublicLandingHeroController` (`api/public/landing-hero`), `PublicLandingCarouselController` (`api/public/landing-carousel`), `PublicLandingShelfController` (`api/public/landing-shelf`) |
 | **`analytics`** | `AnalyticsController` (`api/Analytics`) |
 | **`library`** | `LibraryController` (`api/Library`) |
-| **`catalog`** | `SeriesController` (`api/Series`), `VolumeController` (`api/Volume`), `ChapterController` (`api/Chapter`), `SearchController` (`api/Search`), `FilterController` (`api/Filter`), `StreamController` (`api/Stream`), `CollectionController` (`api/Collection`), `ReadingListController` (`api/ReadingList`), `WantToReadController` (`api/want-to-read`), `CblController` (`api/Cbl`), `MetadataController` (`api/Metadata`), `PersonController` (`api/Person`), `RatingController` (`api/Rating`), `ReviewController` (`api/Review`) |
+| **`catalog`** | `SeriesController` (`api/Series`), `VolumeController` (`api/Volume`), `ChapterController` (`api/Chapter`), `SearchController` (`api/Search`), `FilterController` (`api/Filter`), `StreamController` (`api/Stream`), `CollectionController` (`api/Collection`), `ReadingListController` (`api/ReadingList`), `WantToReadController` (`api/want-to-read`), `CblController` (`api/Cbl`), `MetadataController` (`api/Metadata`), `PersonController` (`api/Person`), `RatingController` (`api/Rating`), `ReviewController` (`api/Review`). The first three share [recoverable catalog and media deletion](docs/features/libraries-scanner-reader.md#1-behavior--user-experience). |
 | **`reader`** | `ReaderController` (`api/Reader`), `ReadingProfileController` (`api/reading-profile`), `ImageController` (`api/Image`), `ColorScapeController` (`api/ColorScape`), `DownloadController` (`api/Download`) |
 | **`ingest`** | `IngestController` (`api/ingest`), `IngestAuthController` (`api/ingest/auth`), `WellKnownOidcController` (`.well-known`) |
 | **`integrations`** | `BookController` (`api/Book`), `AnnotationController` (`api/Annotation`), `FontController` (`api/Font`), `OpdsController` (`api/Opds/:apiKey`), `KoreaderController` (`api/Koreader/:apiKey`), `TachiyomiController` (`api/Tachiyomi`), `KoboController` (`Kobo/:apiKey/v1`), `KoboAnnotationController` (`api/v3/content`), `OidcController` (`Oidc`), `OAuthController` (`api/OAuth`), `DeviceController` (`api/Device`), `LicenseController` (`api/License`), `ScrobblingController` (`api/Scrobbling`), `KavitaPlusAuditController` (`api/kavita-plus-audit`), `UploadController` (`api/Upload`) |
@@ -206,7 +206,7 @@ OPDS / KOReader / Kobo   ── HTTPS / Key  ─┘           │
 - **Ingest Endpoints & Limits ([ingest.controller.ts](server-nest/src/modules/ingest/ingest.controller.ts), [ingest.service.ts](server-nest/src/modules/ingest/ingest.service.ts), [ingest.guard.ts](server-nest/src/modules/ingest/ingest.guard.ts)):**
   - All `/api/ingest/*` routes use `IngestAuthGuard` (accepts timing-safe SHA-256 `x-ingest-key` or non-JWT Bearer matching `INGEST_API_KEY`, OR principal with `Upload` role).
   - Routes: `GET capabilities`, `GET libraries`, `POST sessions`, `GET sessions/:id`, `PUT sessions/:id/chunks/:index` (optional `x-chunk-sha256`), `POST sessions/:id/complete`, `DELETE sessions/:id`, `GET jobs/:jobId`.
-  - Validation & caps: extensions `.cbz`, `.zip`, `.epub`, `.pdf`; session TTL `24h`; max archive entries `10,000`; max uncompressed `2 GiB`; max single entry `128 MiB`; magic-byte + SHA-256 checks; atomic commit into target library + auto-queued scan.
+  - Validation & caps: extensions `.cbz`, `.zip`, `.epub`, `.pdf`; session TTL `24h`; max archive entries `10,000`; max uncompressed `2 GiB`; max single entry `128 MiB`; magic-byte + SHA-256 checks. Hash-addressed CBZ commits run in the scan queue and retain rollback copies until the catalog confirms replacement. See the [ingest spec](docs/features/ingest-and-desktop-client.md).
 
 ---
 
@@ -295,6 +295,7 @@ npm run migrate:kavita -- --source ./kavita-copy.db --target ./config/comi-read.
   - **ADR-0004:** RFC 8252 browser login + OIDC (`id_token` RS256) + PKCE (`S256`) + Windows Credential Manager (`ComiRead/Client/<profile>`).
   - **ADR-0005:** DB-backed `RoleInclusions` DAG, `Assign` anti-escalation, public registration, invite removal, isolated multi-tenant personal libraries (`max 5`).
   - **ADR-0006:** Scanner consistency fixes, atomic SQLite scan lease (`JobQueueItem` outcome/follow-up), dynamic `TaskScan`, and single-pass `ArchiveService.inspectArchive()`.
+  - **ADR-0007:** [Recoverable library media deletion through the scan queue](docs/decisions/0007-recoverable-media-deletion.md).
 - **Active Backlog ([docs/roadmap.md](docs/roadmap.md), aligned with [docs/VISION.md](docs/VISION.md)):**
   - *Phase 1 (Community & VPS):* `CR-12` Per-user storage/file quotas + disk alerts (`CR-13` public landing page `/` shipped).
   - *Phase 2 (Publishing & CLI):* `CR-14` Personal → Community promotion & trusted uploader grants · `CR-08` Optimize `comiread-cli.exe` & `comiread-gui.exe` · `CR-15` Lightweight Web Upload UI.

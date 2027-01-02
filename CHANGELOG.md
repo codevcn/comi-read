@@ -47,6 +47,9 @@ All notable changes to **Comi Read** are documented chronologically in this file
 - **Original Project Attribution Visibility:** Removed leftover `Role.Admin` guard from `Settings → Original Project → About Kavita` (`/settings#admin-original-project`) so all authenticated users can view upstream Kavita attribution and GPL-3.0 license details.
 
 ### Fixed
+- Admin deletion of series, volumes and chapters moves their media files into per-library trash, which library scans skip. Failed operations restore moved files.
+- Catalog deletion now validates mixed chapter and volume selections before committing, updates the surviving series and volumes, and notifies other tabs. Bulk series deletion returns the expected success value.
+- Hash-named CBZ uploads with `--overwrite` now replace the matching chapter archive through the scan queue and retain recoverable backups until the catalog confirms the change. Reader images and thumbnails revalidate cached responses after replacement.
 - **Multi-file chapters** keep their original page offsets across archives when dimension sampling skips pages, so wide-page handling and Double layout use the correct page numbers.
 - The **bookmark reader** loads saved images by series and position as well as by chapter and original page number.
 - **Series Detail Rating Popover, `RatingDto` Contract, `SeriesFilterField` Filtering & Mobile Cover:**

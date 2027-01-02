@@ -1,9 +1,11 @@
 # Libraries, Scanner, Reader & Realtime
 
 > **Applies to:** `server-nest` (`library`, `scanner`, `reader`, `catalog`, `integrations`, `scheduler`) and `UI/Web`
-> **Related ADRs:** [ADR-0001](../decisions/0001-nestjs-typeorm-sqlite-port.md), [ADR-0002](../decisions/0002-signalr-json-v1-compat.md), [ADR-0005](../decisions/0005-rbac-hierarchy-and-personal-libraries.md), [ADR-0006](../decisions/0006-scanner-consistency-and-sqlite-scan-lease.md)
+> **Related ADRs:** [ADR-0001](../decisions/0001-nestjs-typeorm-sqlite-port.md), [ADR-0002](../decisions/0002-signalr-json-v1-compat.md), [ADR-0005](../decisions/0005-rbac-hierarchy-and-personal-libraries.md), [ADR-0006](../decisions/0006-scanner-consistency-and-sqlite-scan-lease.md), [ADR-0007](../decisions/0007-recoverable-media-deletion.md)
 
 ## 1. Behavior & User Experience
+
+- Admin deletion moves selected source media to `.comiread-trash` before committing the catalog change. Scans skip the trash. Reading progress and bookmarks for deleted content are removed. Chapter and volume deletion updates surviving totals and folder paths and removes empty volumes while preserving the series. Mixed selections use `POST /api/Chapter/delete-multiple?seriesId=…` with `chapterIds` and optional `volumeIds`. `POST /api/Volume/delete-multiple` deletes a volume selection, and `POST /api/Volume/multiple` remains the lookup endpoint. Virtual membership unlinking changes only the selected library.
 
 - **System, Community & Personal Libraries:**
   - `Admin` libraries have `ownerUserId = NULL` (system-scoped). Setting **`isShared = true`** (opt-in, default `false`, migration `1700000000003-LibraryIsShared.ts`) turns a system library into a **Community Library** readable immediately by all existing and newly self-registered users (still filtered by `ageRestriction`).
@@ -30,6 +32,12 @@
 - The **bookmark reader** addresses an image by `seriesId` and its zero-based position among the user's bookmarks ordered by chapter ID and page. The image endpoint also supports `chapterId` and the original zero-based page number.
 - **Manga/Webtoon Reader Overlay Scaling & Width Override:** Bottom overlay bar provides a quick `Height` / `Width` / `Original` cycle button (auto-resets `widthSlider` to `0` when active, marks `fittingOptionTouched` so `scalingOption` persists to the Reading Profile even without opening Settings) and a width-override trigger (`0%–100%` floating popover sharing `formModel.widthSlider`, quick reset to `0%`, `disableWidthOverride` hint, and pinned `autoCloseMenu` while open). Both controls work in Single and Webtoon modes without leaving Webtoon (`pageSplitOption` stays locked in Webtoon/Double). Webtoon `Original` uses `max-width: none` with horizontal scroll for wide pages; `.has-width-override` enforces `height: auto; max-height: none; max-width: 100%;` in both renderers to avoid distortion/cropping.
 - **Integrations & Realtime:** OPDS Atom XML (ACL-filtered), KOReader sync, Tachiyomi progress sync, Kobo routes, and strict **SignalR JSON Protocol v1** (`/hubs/messages/negotiate`, WebSocket + SSE fallback, `\x1e` framing).
+
+### Recovering deleted files
+
+Each library root has a reserved `.comiread-trash/<job-id>-<operation-id>/` directory that retains the original relative paths. The service moves only files referenced by the selection. It leaves untracked files and source directories in place. A request fails for linked paths, shared catalog files, overlapping library roots, or an unsupported cross-filesystem move. Requests that remain unstarted in the scan queue for 25 seconds are cancelled.
+
+To recover a file, find the operation directory, verify the destination is vacant, move the file back to its original relative path under the same root, then scan. This reimports the media with new catalog records as needed. Restoring old progress and bookmarks requires a separate catalog backup. Trash is retained until an operator removes it and continues to use disk space. When rollback cannot finish, the server logs the job ID and keeps its move journal under `<configDir>/catalog-deletion/<job-id>.json`. Check the job result and both paths for each entry before restoring remaining files. Preserve any newer file already at the source path.
 
 ## 2. Contracts, Configuration & Constraints
 

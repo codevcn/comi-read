@@ -21,8 +21,8 @@ export class ChapterService {
     return this.httpClient.delete<boolean>(this.baseUrl + 'chapter?chapterId=' + chapterId);
   }
 
-  deleteMultipleChapters(seriesId: number, chapterIds: Array<number>) {
-    return this.httpClient.post<boolean>(this.baseUrl + `chapter/delete-multiple?seriesId=${seriesId}`, {chapterIds});
+  deleteMultipleChapters(seriesId: number, chapterIds: number[], volumeIds: number[] = []) {
+    return this.httpClient.post<boolean>(this.baseUrl + `chapter/delete-multiple?seriesId=${seriesId}`, {chapterIds, volumeIds});
   }
 
   updateChapter(chapter: Chapter) {

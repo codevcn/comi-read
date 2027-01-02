@@ -118,7 +118,7 @@ Syntax: `comiread-cli <command> [action] [options]`
 | `--variant <name>` | auto | Variant subfolder name for `kannimy` mode |
 | `--session <uuid>` | — | Upload session ID (`uploadId`) for `resume` |
 | `--chunk-mb <1..25>` | `16` | Chunk size in MiB (clamped to server `maxChunkBytes`) |
-| `--overwrite` | off | Overwrite existing server file when SHA-256 differs |
+| `--overwrite` | off | Replace the existing server file or matching managed CBZ chapter when the SHA-256 differs. Use `--wait-scan` to wait for the replacement to reach the catalog. |
 | `--wait-scan` | off | Poll scan job until completion (up to 180s) |
 | `--no-browser` | off | Do not launch OS browser during `auth login`; print URL to stderr |
 | `--dry-run` | off | Plan chapters (`upload`) or inspect upgrade plan (`update`) without side effects |

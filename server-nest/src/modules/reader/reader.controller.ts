@@ -294,7 +294,7 @@ export class ReaderController {
     }
 
     res.setHeader('Content-Type', this.imageService.getContentTypeForFile(pageData.entryName));
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', 'private, no-cache');
     res.send(pageData.buffer);
   }
 
@@ -315,7 +315,7 @@ export class ReaderController {
       quality: 75,
     });
     res.setHeader('Content-Type', 'image/webp');
-    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader('Cache-Control', 'private, no-cache');
     res.send(thumb);
   }
 

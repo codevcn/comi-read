@@ -45,6 +45,7 @@ import {
 } from '../../infrastructure/database/entities';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
 import { ScannerService } from '../scanner/scanner.service';
+import { CatalogDeletionService } from './catalog-deletion.service';
 import { filterSeriesPage, scopeSeriesPage } from './series-page-query';
 
 function parseOptionalNonNegInt(raw: unknown): number | null {
@@ -203,6 +204,7 @@ export function setPaginationHeader(res: Response, currentPage: number, itemsPer
 export class SeriesController {
   constructor(
     @InjectRepository(Series) private readonly seriesRepo: Repository<Series>,
+    private readonly catalogDeletion: CatalogDeletionService,
     @InjectRepository(Volume) private readonly volumeRepo: Repository<Volume>,
     @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
     @InjectRepository(SeriesMetadata) private readonly metaRepo: Repository<SeriesMetadata>,
@@ -909,8 +911,7 @@ export class SeriesController {
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
   async deleteMultiple(@Body() body: { seriesIds: number[] }) {
-    if (body.seriesIds?.length) await this.seriesRepo.delete({ id: In(body.seriesIds) });
-    return { ok: true };
+    return this.catalogDeletion.deleteSeries(body.seriesIds);
   }
 
   @Get('age-rating')
@@ -1030,8 +1031,7 @@ export class SeriesController {
   @Delete(':seriesId')
   @RequireRoles(PolicyConstants.AdminRole)
   async deleteSeries(@Param('seriesId', ParseIntPipe) seriesId: number) {
-    await this.seriesRepo.delete({ id: seriesId });
-    return true;
+    return this.catalogDeletion.deleteSeries([seriesId], true);
   }
 }
 
@@ -1041,6 +1041,7 @@ export class VolumeController {
   constructor(
     @InjectRepository(Volume) private readonly volumeRepo: Repository<Volume>,
     private readonly accessControl: AccessControlService,
+    private readonly catalogDeletion: CatalogDeletionService,
   ) {}
 
   @Get()
@@ -1096,8 +1097,14 @@ export class VolumeController {
   @Delete()
   @RequireRoles(PolicyConstants.AdminRole)
   async delete(@Query('volumeId') volumeId: string) {
-    await this.volumeRepo.delete({ id: Number(volumeId) });
-    return true;
+    return this.catalogDeletion.deleteParts([], [Number(volumeId)], undefined, true);
+  }
+
+  @Post('delete-multiple')
+  @RequireRoles(PolicyConstants.AdminRole)
+  @HttpCode(200)
+  async deleteMultiple(@Body() body: { volumeIds: number[] }, @Query('seriesId') seriesId?: string) {
+    return this.catalogDeletion.deleteParts([], body.volumeIds, seriesId === undefined ? undefined : Number(seriesId));
   }
 }
 
@@ -1107,6 +1114,7 @@ export class ChapterController {
   constructor(
     @InjectRepository(Chapter) private readonly chapterRepo: Repository<Chapter>,
     private readonly accessControl: AccessControlService,
+    private readonly catalogDeletion: CatalogDeletionService,
   ) {}
 
   @Get()
@@ -1153,16 +1161,17 @@ export class ChapterController {
   @Delete()
   @RequireRoles(PolicyConstants.AdminRole)
   async delete(@Query('chapterId') chapterId: string) {
-    await this.chapterRepo.delete({ id: Number(chapterId) });
-    return true;
+    return this.catalogDeletion.deleteParts([Number(chapterId)], [], undefined, true);
   }
 
   @Post('delete-multiple')
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
-  async deleteMultiple(@Body() body: { chapterIds: number[] }) {
-    if (body.chapterIds?.length) await this.chapterRepo.delete({ id: In(body.chapterIds) });
-    return true;
+  async deleteMultiple(
+    @Query('seriesId') seriesId: string,
+    @Body() body: { chapterIds: number[]; volumeIds?: number[] },
+  ) {
+    return this.catalogDeletion.deleteParts(body.chapterIds, body.volumeIds === undefined ? [] : body.volumeIds, Number(seriesId));
   }
 
   @Get('chapter-detail-plus')

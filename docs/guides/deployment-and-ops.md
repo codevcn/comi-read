@@ -76,3 +76,48 @@ The CLI opens the source database read-only, verifies its SHA-256 checksum remai
 - **Health check:** `GET /api/Health` returns plain text `Ok`.
 - **Logs:** Inspect `<configDir>/logs/pm2-out.log` and `<configDir>/logs/pm2-error.log` (or `pm2 logs comi-read`).
 - **Pre-migration practice:** Always save a dated backup inside `<configDir>/backups/` before applying new TypeORM schema migrations in production.
+
+### Repairing duplicate ingest chapters
+
+Use an online SQLite backup and review the files before scheduling maintenance. A chapter may legitimately span several CBZ files. Confirm that the reported rows are complete versions of the same chapter, including the ComicInfo series, volume and exact chapter number, and identify the keeper by its full SHA-256 from the upload record.
+
+```bash
+sqlite3 -readonly -header -column "$SNAPSHOT" <<'SQL'
+WITH duplicate_chapters AS (
+  SELECT "chapterId" FROM "MangaFile"
+  WHERE lower("extension") = '.cbz'
+  GROUP BY "chapterId" HAVING count(*) > 1
+)
+SELECT s."libraryId", s.name AS series, v.name AS volume, c.range AS chapter,
+       c.id AS chapterId, c.pages AS chapterPages, f.pages AS filePages, f."filePath"
+FROM duplicate_chapters d
+JOIN "Chapter" c ON c.id = d."chapterId"
+JOIN "Volume" v ON v.id = c."volumeId"
+JOIN "Series" s ON s.id = v."seriesId"
+JOIN "MangaFile" f ON f."chapterId" = c.id
+WHERE lower(f."extension") = '.cbz'
+ORDER BY s."libraryId", s.name, v."minNumber", c."sortOrder", f."filePath";
+SQL
+```
+
+1. Pause uploads and stop the API and any separate scan worker for the maintenance window. Compare the reported paths with the current disk and check all configured library roots for overlap. Review each keeper and old digest explicitly.
+2. Move each confirmed old archive into a quarantine directory outside all library roots. The example uses Bash on Linux and takes one old digest at a time. Set `ROOT` and `QUARANTINE` to existing absolute directories, and set `KEEP_SHA` and `OLD_SHA` from the reviewed rows.
+
+   ```bash
+   (
+     set -euo pipefail
+     [[ "$KEEP_SHA" =~ ^[0-9a-f]{64}$ && "$OLD_SHA" =~ ^[0-9a-f]{64}$ && "$KEEP_SHA" != "$OLD_SHA" ]]
+     [[ "$(realpath -e -- "$ROOT")" == "$ROOT" && "$(realpath -e -- "$QUARANTINE")" == "$QUARANTINE" ]]
+     [[ "$QUARANTINE" != "$ROOT" && "$QUARANTINE" != "$ROOT/"* ]]
+     keep="$ROOT/$KEEP_SHA/$KEEP_SHA.cbz"
+     old="$ROOT/$OLD_SHA/$OLD_SHA.cbz"
+     [[ -f "$keep" && -f "$old" && "$(realpath -e -- "$keep")" == "$keep" && "$(realpath -e -- "$old")" == "$old" ]]
+     printf '%s  %s\n%s  %s\n' "$KEEP_SHA" "$keep" "$OLD_SHA" "$old" | sha256sum --check --strict
+     [[ ! -e "$QUARANTINE/$OLD_SHA.cbz" && ! -L "$QUARANTINE/$OLD_SHA.cbz" ]]
+     mv --no-clobber -- "$old" "$QUARANTINE/$OLD_SHA.cbz"
+     [[ ! -e "$old" && -f "$QUARANTINE/$OLD_SHA.cbz" ]]
+   )
+   ```
+
+3. Start the services and run a forced library scan. Verify the chapter page count, keeper filename, and current image bytes before removing any empty digest directories with `rmdir`. Retain the quarantined files and the backup until verification is complete. To roll back, pause scans again, restore the quarantined files to their original paths, and rescan.
+4. If an ingest replacement job failed and left `chapter-replacement.json` in staging, retain the journal and its `.<uploadId>.bak` archives. The journal lists the original paths. Check job status and the live paths before restoring a backup, and use the same quarantine and rescan procedure if the new archive has to be moved aside.

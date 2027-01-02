@@ -63,6 +63,7 @@ import {
 } from "../series-detail/_components/metadata-detail-row/metadata-detail-row.component";
 import {DownloadButtonComponent} from "../series-detail/_components/download-button/download-button.component";
 import {EVENTS, MessageHubService} from "../_services/message-hub.service";
+import {SeriesRemovedEvent} from "../_models/events/series-removed-event";
 import {CoverUpdateEvent} from "../_models/events/cover-update-event";
 import {ChapterRemovedEvent} from "../_models/events/chapter-removed-event";
 import {VolumeRemovedEvent} from "../_models/events/volume-removed-event";
@@ -384,19 +385,21 @@ export class VolumeDetailComponent implements OnInit {
         }
       } else if (event.event === EVENTS.ChapterRemoved) {
         const removedEvent = event.payload as ChapterRemovedEvent;
-        if (removedEvent.seriesId !== this.seriesId()) return;
-
-        // remove the chapter from the tab
-        if (this.volume()) {
-          const chapters = [...this.volume().chapters.filter(c => c.id !== removedEvent.chapterId)];
-          this.volume.set({...this.volume(), chapters: chapters});
+        if (removedEvent.seriesId !== this.seriesId() || removedEvent.volumeIds?.includes(this.volumeId())) return;
+        const chapterIds = removedEvent.chapterIds ?? [removedEvent.chapterId];
+        if (this.volume()?.chapters.some(chapter => chapterIds.includes(chapter.id))) {
+          this.loadVolume();
         }
       } else if (event.event === EVENTS.VolumeRemoved) {
         const removedEvent = event.payload as VolumeRemovedEvent;
-        if (removedEvent.volumeId !== this.volumeId()) return;
-
-        // remove the chapter from the tab
+        if (removedEvent.seriesId !== this.seriesId() ||
+            (removedEvent.volumeId !== this.volumeId() && !removedEvent.volumeIds?.includes(this.volumeId()))) return;
         this.navigateToSeries();
+      } else if (event.event === EVENTS.SeriesRemoved) {
+        const removed = event.payload as SeriesRemovedEvent;
+        if (removed.seriesId === this.seriesId() && (removed.catalogDeleted || removed.libraryId === this.libraryId())) {
+          this.router.navigate(['library', this.libraryId()]);
+        }
       }
     });
 
@@ -548,6 +551,7 @@ export class VolumeDetailComponent implements OnInit {
         this.loadVolume();
         break;
       case "remove":
+        this.navigateToSeries();
         break;
       case "none":
         break;

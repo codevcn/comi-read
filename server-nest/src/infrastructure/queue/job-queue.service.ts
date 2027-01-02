@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import * as os from 'os';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, Repository } from 'typeorm';
+import { EntityManager, LessThanOrEqual, Repository } from 'typeorm';
 import { TaskSchedulerConstants } from '../../common/constants';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { JobQueueItem } from '../database/entities';
@@ -28,6 +28,7 @@ export interface EnqueueOptions<TPayload = any> {
   runAtUtc?: Date;
   maxAttempts?: number;
   mergePayload?: PayloadMerger<TPayload>;
+  beforeEnqueue?: (manager: EntityManager) => Promise<void>;
 }
 
 const LEASE_HEARTBEAT_MS = 15_000;
@@ -169,6 +170,7 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
 
     const saved = await this.jobRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(JobQueueItem);
+      if (options.beforeEnqueue) await options.beforeEnqueue(manager);
 
       if (options.dedupKey) {
         const existing = await repo

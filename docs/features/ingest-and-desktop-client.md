@@ -5,6 +5,8 @@
 
 ## 1. Behavior & User Experience
 
+- For `<sha256>/<sha256>.cbz` uploads with ComicInfo metadata, the scan queue installs the verified file and replaces managed archives for the exact library, series, volume, and chapter number. Chapter digits after the decimal point are significant. A different digest without `--overwrite` returns HTTP 409 at completion, when ComicInfo is available. An installed file with the same digest remains an idempotent duplicate. Wait for the returned job before reading the replacement. Old files are quarantined until the catalog confirms one archive, with a rollback journal in the staging session. See [repairing existing duplicate archives](../guides/deployment-and-ops.md#repairing-duplicate-ingest-chapters).
+
 - **Server-side chunked ingest:** Accepts `.cbz`, `.zip`, `.epub`, and `.pdf` uploads via resumable chunked sessions, writes into `<ingestStagingDir>/<uploadId>`, verifies per-chunk and full-file SHA-256 checksums, validates magic bytes and archive safety limits, moves verified files atomically into the target library folder, and queues a scan job.
 - **Browser login for CLI & GUI (RFC 8252 + OIDC + PKCE):**
   - Users run `comiread-cli auth login` or click login inside `comiread-gui.exe`.

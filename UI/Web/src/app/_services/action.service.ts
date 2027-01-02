@@ -234,9 +234,10 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-series'))).pipe(
+        return from(this.confirmService.confirm(translate('toasts.confirm-delete-series-and-files'))).pipe(
           filter(confirmed => confirmed),
           switchMap(() => this.seriesService.delete(series.id)),
+          filter(success => success),
           tap(() => this.toastr.success(translate('toasts.series-deleted'))),
           map(() => this.fromAction(action, series, 'remove'))
         );
@@ -445,7 +446,7 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-volume'))).pipe(
+        return from(this.confirmService.confirm(translate('toasts.confirm-delete-volume-and-files'))).pipe(
           filter(confirmed => confirmed),
           switchMap(() => this.volumeService.deleteVolume(volume.id)),
           filter(success => success),
@@ -567,7 +568,7 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-chapter'))).pipe(
+        return from(this.confirmService.confirm(translate('toasts.confirm-delete-chapter-and-files'))).pipe(
           filter(confirmed => confirmed),
           switchMap(() => this.chapterService.deleteChapter(chapter.id)),
           filter(success => success),
@@ -967,7 +968,7 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-series', {count: series.length}))).pipe(
+        return from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-series-and-files', {count: series.length}))).pipe(
           filter(confirmed => confirmed),
           switchMap(() => this.seriesService.deleteMultipleSeries(series.map(s => s.id))),
           tap(res => {
@@ -1211,30 +1212,19 @@ export class ActionService {
 
       case Action.Delete: {
         const entities = [...volumes, ...chapters];
-        const deleteOps: Observable<any>[] = [];
-
-        if (volumes.length > 0) {
-          deleteOps.push(
-            from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-volumes', {count: volumes.length}))).pipe(
-              filter(confirmed => confirmed),
-              switchMap(() => this.volumeService.deleteMultipleVolumes(volumes.map(v => v.id)))
-            )
-          );
-        }
-
-        if (chapters.length > 0) {
-          deleteOps.push(
-            from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-chapters', {count: chapters.length}))).pipe(
-              filter(confirmed => confirmed),
-              switchMap(() => this.chapterService.deleteMultipleChapters(seriesId, chapters.map(c => c.id)))
-            )
-          );
-        }
-
-        if (deleteOps.length === 0) return EMPTY;
-
-        return from(deleteOps).pipe(
-          switchMap(op => op),
+        if (!entities.length) return EMPTY;
+        const volumeIds = volumes.map(v => v.id);
+        const selectedVolumes = new Set(volumeIds);
+        const chapterIds = chapters.filter(c => !selectedVolumes.has(c.volumeId)).map(c => c.id);
+        const message = chapterIds.length
+          ? translate('toasts.confirm-delete-multiple-chapters-and-files', {count: chapterIds.length + volumeIds.length})
+          : translate('toasts.confirm-delete-multiple-volumes-and-files', {count: volumeIds.length});
+        return from(this.confirmService.confirm(message)).pipe(
+          filter(confirmed => confirmed),
+          switchMap(() => chapterIds.length
+            ? this.chapterService.deleteMultipleChapters(seriesId, chapterIds, volumeIds)
+            : this.volumeService.deleteMultipleVolumes(seriesId, volumeIds)),
+          filter(success => success),
           map(() => this.fromAction(action, entities, 'remove'))
         );
       }
@@ -1504,7 +1494,7 @@ export class ActionService {
   }
 
   async deleteChapter(chapterId: number, callback?: BooleanActionCallback) {
-    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-chapter'))) {
+    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-chapter-and-files'))) {
       if (callback) {
         callback(false);
       }
@@ -1525,7 +1515,7 @@ export class ActionService {
   }
 
   async deleteVolume(volumeId: number, callback?: BooleanActionCallback) {
-    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-volume'))) {
+    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-volume-and-files'))) {
       if (callback) {
         callback(false);
       }

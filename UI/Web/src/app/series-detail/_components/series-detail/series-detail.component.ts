@@ -547,9 +547,10 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
     this.messageHub.messages$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => {
       if (event.event === EVENTS.SeriesRemoved) {
         const seriesRemovedEvent = event.payload as SeriesRemovedEvent;
-        if (seriesRemovedEvent.seriesId === this.seriesId()) {
+        if (seriesRemovedEvent.seriesId === this.seriesId() &&
+            (seriesRemovedEvent.catalogDeleted || seriesRemovedEvent.libraryId === this.libraryId())) {
           this.toastr.info(translate('errors.series-doesnt-exist'));
-          this.router.navigateByUrl('/home');
+          this.router.navigate(['library', this.libraryId()]);
         }
       } else if (event.event === EVENTS.ScanSeries) {
         const seriesScanEvent = event.payload as ScanSeriesEvent;

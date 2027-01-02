@@ -150,6 +150,11 @@ export class KavitaParser {
     return s;
   }
 
+  static exactChapterNumber(raw?: string): string | null {
+    const value = raw?.trim().replace(/^(-?)0+(?=\d)/, '$1') ?? '';
+    return /^-?\d+(?:\.\d+)?$/.test(value) ? value : null;
+  }
+
   static parseRange(raw: string): { min: number; max: number; normalized: string } {
     if (!raw || raw === ParserConstants.DefaultChapter || raw === ParserConstants.LooseLeafVolume) {
       return { min: ParserConstants.DefaultChapterNumber, max: ParserConstants.DefaultChapterNumber, normalized: ParserConstants.DefaultChapter };
@@ -425,7 +430,8 @@ export class KavitaParser {
       }
       if (comicInfo.number) {
         const cr = this.parseRange(comicInfo.number);
-        info.chapters = cr.normalized;
+        // Chapter identity is textual. Sort order can still use the numeric value.
+        info.chapters = this.exactChapterNumber(comicInfo.number) ?? cr.normalized;
         info.minNumber = cr.min;
         info.maxNumber = cr.max;
         if (info.isSpecial) {

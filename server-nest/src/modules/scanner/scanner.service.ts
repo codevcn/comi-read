@@ -23,6 +23,7 @@ import {
 import {
   escapeSqlLikePrefix,
   findBestMatchingRoot,
+  isLibraryTrashPath,
   isPathInsideRoot,
   naturalCompare,
   normalizePath,
@@ -245,7 +246,7 @@ function computeCommonParentDirectory(dirs: string[]): string | null {
   return normalizePath(prefix + first.slice(0, commonLen).join('/'));
 }
 
-function computeSeriesFolderLayout(
+export function computeSeriesFolderLayout(
   libraryRoots: string[],
   filePaths: string[],
 ): {
@@ -370,6 +371,13 @@ export class ScannerService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    this.jobQueue.registerHandler<{ seriesId: number }>('scanner.refresh-series-covers', ({ seriesId }) =>
+      this.serializeCatalogWrite(async () => {
+        const format = await this.getEncodeFormat();
+        const size = await this.getCoverImageSize();
+        await this.recalculateSeriesTotalsAndCovers(seriesId, format, size);
+      }),
+    );
     this.jobQueue.registerHandler<ScanLibraryPayload>(
       JOB_SCAN_LIBRARY,
       async (p) => {
@@ -439,6 +447,13 @@ export class ScannerService implements OnModuleInit {
         }),
       },
     );
+  }
+
+  enqueueSeriesCoverRefresh(seriesId: number) {
+    return this.jobQueue.enqueue('scanner.refresh-series-covers', { seriesId }, {
+      queue: TaskSchedulerConstants.ScanQueue,
+      dedupKey: 'covers:series:' + seriesId,
+    });
   }
 
   async enqueueLibraryScan(libraryId: number, forceOrOptions: boolean | ScanOptions = false) {
@@ -593,8 +608,12 @@ export class ScannerService implements OnModuleInit {
             seriesIdFilter: forceOrOptions.seriesIdFilter,
           };
 
-    // Serialize scans via in-process chain (paired with atomic SQLite lease across processes)
-    const run = this.scanChain.then(() => this.scanLibraryInternal(libraryId, options));
+    return this.serializeCatalogWrite(() => this.scanLibraryInternal(libraryId, options));
+  }
+
+  // Share the in-process scanner lock with direct catalog mutations.
+  serializeCatalogWrite<T>(write: () => Promise<T>): Promise<T> {
+    const run = this.scanChain.then(write);
     this.scanChain = run.catch(() => undefined);
     return run;
   }
@@ -2074,6 +2093,7 @@ export class ScannerService implements OnModuleInit {
     statErrorPaths: Set<string>,
     isScoped: boolean,
   ): Promise<'ok' | 'unreadable' | 'missing_scoped'> {
+    if (isLibraryTrashPath(dirPath)) return 'ok';
     let entries: fs.Dirent[];
     try {
       entries = await fsp.readdir(dirPath, { withFileTypes: true });

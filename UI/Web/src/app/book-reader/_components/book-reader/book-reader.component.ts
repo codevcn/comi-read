@@ -966,6 +966,9 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.libraryId = parseInt(libraryId, 10);
     this.seriesId = parseInt(seriesId, 10);
     this.chapterId = parseInt(chapterId, 10);
+    this.readerService.watchCatalogRemoval(() => ({
+      libraryId: this.libraryId, seriesId: this.seriesId, chapterId: this.chapterId,
+    }), this.destroyRef);
     this.incognitoMode.set(this.route.snapshot.queryParamMap.get('incognitoMode') === 'true');
 
     // If an annotation exists, load it and

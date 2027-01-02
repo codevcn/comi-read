@@ -23,14 +23,14 @@ import {FilterV2} from "../../../_models/metadata/v2/filter-v2";
 import {FilterComparison} from "../../../_models/metadata/v2/filter-comparison";
 import {BrowseTitlePipe} from "../../../_pipes/browse-title.pipe";
 import {MetadataService} from "../../../_services/metadata.service";
-import {Observable} from "rxjs";
+import {filter, Observable} from "rxjs";
 import {SeriesFilterField} from "../../../_models/metadata/v2/series-filter-field";
 import {SeriesFilterSettings} from "../../../metadata-filter/filter-settings";
 import {FilterStatement} from "../../../_models/metadata/v2/filter-statement";
 import {Select2Option} from "ng-select2-component";
 import {KavitaTitleStrategy} from "../../../_services/kavita-title.strategy";
 import {SeriesService} from "../../../_services/series.service";
-import {EVENTS, Message, MessageHubService} from "../../../_services/message-hub.service";
+import {EVENTS, MessageHubService} from "../../../_services/message-hub.service";
 import {FilterUtilitiesService} from "../../../shared/_services/filter-utilities.service";
 import {BulkSelectionService} from "../../../cards/bulk-selection.service";
 import {SeriesPages} from "../../../_services/series-pages";
@@ -121,10 +121,13 @@ export class AllSeriesComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.hubService.messages$.pipe(debounceTime(6000), takeUntilDestroyed(this.destroyRef)).subscribe((event: Message<any>) => {
-      if (event.event !== EVENTS.SeriesAdded) return;
-      this.loadPage();
-    });
+    this.hubService.messages$.pipe(
+      filter(event => event.event === EVENTS.SeriesAdded || event.event === EVENTS.SeriesRemoved ||
+        ((event.event === EVENTS.ChapterRemoved || event.event === EVENTS.VolumeRemoved) &&
+          this.series().some(series => series.id === (event.payload as {seriesId: number}).seriesId))),
+      debounceTime(300),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => this.loadPage());
   }
 
   shouldRewriteTitle() {

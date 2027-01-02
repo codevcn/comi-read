@@ -12,6 +12,7 @@ ADRs record **why** the project chose one technical approach over alternatives. 
 | [0004](./0004-oidc-pkce-desktop-auth.md) | Use RFC 8252 + OIDC + PKCE (`S256`) + OS Credential Manager for desktop auth | Accepted | 2026-12-29 |
 | [0005](./0005-rbac-hierarchy-and-personal-libraries.md) | Use DB-backed `RoleInclusions` DAG, personal libraries, self-registration, and remove invites | Accepted | 2026-12-29 |
 | [0006](./0006-scanner-consistency-and-sqlite-scan-lease.md) | Scanner consistency fixes, SQLite atomic scan lease, dynamic `TaskScan`, and single-pass archive inspection | Accepted | 2027-01-01 |
+| [0007](./0007-recoverable-media-deletion.md) | Recoverable deletion of library media | Accepted | 2027-01-02 |
 
 ## Template (`NNNN-short-title.md`)
 

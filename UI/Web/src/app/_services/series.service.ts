@@ -99,7 +99,8 @@ export class SeriesService {
   }
 
   deleteMultipleSeries(seriesIds: Array<number>) {
-    return this.httpClient.post<string>(this.baseUrl + 'series/delete-multiple', {seriesIds}, TextResonse).pipe(map(s => s === "true"));
+    return this.httpClient.post<boolean | {ok: boolean}>(this.baseUrl + 'series/delete-multiple', {seriesIds})
+      .pipe(map(result => result === true || (typeof result === 'object' && result?.ok === true)));
   }
 
   updateSeries(model: any) {

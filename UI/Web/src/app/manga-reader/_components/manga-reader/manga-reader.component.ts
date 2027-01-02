@@ -803,6 +803,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.libraryId = parseInt(libraryId, 10);
     this.seriesId = parseInt(seriesId, 10);
     this.chapterId.set(parseInt(chapterId, 10));
+    this.readerService.watchCatalogRemoval(() => ({
+      libraryId: this.libraryId, seriesId: this.seriesId, chapterId: this.chapterId(),
+    }), this.destroyRef);
     this.incognitoMode.set(this.route.snapshot.queryParamMap.get('incognitoMode') === 'true');
     this.bookmarkMode.set(this.route.snapshot.queryParamMap.get('bookmarkMode') === 'true');
 

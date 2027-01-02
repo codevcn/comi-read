@@ -1,6 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+export const LIBRARY_TRASH_DIRECTORY = '.comiread-trash';
+
+export function isLibraryTrashPath(filePath: string): boolean {
+  return normalizePath(filePath).toLowerCase().split('/').includes(LIBRARY_TRASH_DIRECTORY);
+}
+
 /**
  * Normalize path separators to forward slashes (matches Kavita Parser.NormalizePath semantics)
  * while preserving drive letters on Windows and UNC prefixes.

@@ -21,8 +21,8 @@ export class VolumeService {
     return this.httpClient.delete<boolean>(this.baseUrl + 'volume?volumeId=' + volumeId);
   }
 
-  deleteMultipleVolumes(volumeIds: number[]) {
-    return this.httpClient.post<boolean>(this.baseUrl + "volume/multiple", volumeIds)
+  deleteMultipleVolumes(seriesId: number, volumeIds: number[]) {
+    return this.httpClient.post<boolean>(this.baseUrl + 'volume/delete-multiple', {volumeIds}, {params: {seriesId}});
   }
 
   updateVolume(volume: UpdateVolumeRequest) {

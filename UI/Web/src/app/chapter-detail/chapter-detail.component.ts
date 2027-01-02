@@ -60,6 +60,7 @@ import {
 import {DownloadButtonComponent} from "../series-detail/_components/download-button/download-button.component";
 import {hasAnyCast} from "../_models/common/i-has-cast";
 import {EVENTS, MessageHubService} from "../_services/message-hub.service";
+import {SeriesRemovedEvent} from "../_models/events/series-removed-event";
 import {CoverUpdateEvent} from "../_models/events/cover-update-event";
 import {ChapterRemovedEvent} from "../_models/events/chapter-removed-event";
 import {DefaultDatePipe} from "../_pipes/default-date.pipe";
@@ -244,10 +245,14 @@ export class ChapterDetailComponent implements OnInit {
         }
       } else if (event.event === EVENTS.ChapterRemoved) {
         const removedEvent = event.payload as ChapterRemovedEvent;
-        if (removedEvent.chapterId !== this.chapterId()) return;
-
-        // This series has been deleted from disk, redirect to series
-        this.router.navigate(['library', this.libraryId(), 'series', this.seriesId()]);
+        if (removedEvent.seriesId !== this.seriesId() ||
+            (removedEvent.chapterId !== this.chapterId() && !removedEvent.chapterIds?.includes(this.chapterId()))) return;
+        this.navigateToSeries();
+      } else if (event.event === EVENTS.SeriesRemoved) {
+        const removed = event.payload as SeriesRemovedEvent;
+        if (removed.seriesId === this.seriesId() && (removed.catalogDeleted || removed.libraryId === this.libraryId())) {
+          this.router.navigate(['library', this.libraryId()]);
+        }
       }
     });
 
@@ -353,11 +358,16 @@ export class ChapterDetailComponent implements OnInit {
         this.loadData();
         break;
       case "remove":
+        this.navigateToSeries();
         break;
       case "none":
         break;
 
     }
+  }
+
+  private navigateToSeries() {
+    this.router.navigate(['library', this.libraryId(), 'series', this.seriesId()]);
   }
 
   protected readonly AgeRating = AgeRating;

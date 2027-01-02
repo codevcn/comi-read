@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import fsp from 'node:fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { INestApplication } from '@nestjs/common';
@@ -14,10 +15,13 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { AnalyticsCollectorService } from '../../src/modules/analytics/analytics-collector.service';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
+import { MessageFactory, TaskSchedulerConstants } from '../../src/common/constants';
+import { LIBRARY_TRASH_DIRECTORY } from '../../src/common/path-safety';
 import { AgeRating, LibraryType, MangaFormat, PersonRole, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
-import { Chapter, MangaFile, Person, PersonAlias, Series, SeriesMetadata, SeriesMetadataPeople, Volume } from '../../src/infrastructure/database/entities';
+import { Chapter, JobQueueItem, LibrarySeries, MangaFile, Person, PersonAlias, Series, SeriesMetadata, SeriesMetadataPeople, Volume } from '../../src/infrastructure/database/entities';
 import { JobQueueService } from '../../src/infrastructure/queue/job-queue.service';
 import { SignalRService } from '../../src/infrastructure/realtime/signalr.service';
+import { CatalogDeletionFiles } from '../../src/modules/catalog/catalog-deletion-files';
 import { ScannerService } from '../../src/modules/scanner/scanner.service';
 import { runKavitaMigration } from '../../src/scripts/migrate-from-kavita';
 
@@ -1335,5 +1339,224 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
 
     const [totalsAfterPrune] = await ds.query(`SELECT "totalViews" FROM "SeriesMetricTotals" WHERE "seriesId" = ?`, [skyward.id]);
     expect(totalsAfterPrune.totalViews).toBe(totals.totalViews);
+  });
+
+  it('deletes catalog selections atomically and reconciles parent metadata and notifications', async () => {
+    const root = path.join(mangaRoot, 'catalog-deletion-fixture');
+    const fixture = [
+      { series: 'Delete Alpha', volume: 1, chapter: 1, pages: 2 },
+      { series: 'Delete Alpha', volume: 1, chapter: 2, pages: 3 },
+      { series: 'Delete Alpha', volume: 2, chapter: 3, pages: 4 },
+      { series: 'Delete Beta', volume: 1, chapter: 1, pages: 1 },
+      { series: 'Delete Beta', volume: 2, chapter: 2, pages: 1 },
+    ];
+    const sources: string[] = [];
+    for (const row of fixture) {
+      const file = path.join(root, row.series, row.volume + '-' + row.chapter + '.cbz');
+      const png = await createPng({ r: row.pages * 44, g: 30, b: 100 });
+      await createZip(file, [
+        { name: 'ComicInfo.xml', content: '<ComicInfo><Series>' + row.series + '</Series><Volume>' + row.volume +
+            '</Volume><Number>' + row.chapter + '</Number></ComicInfo>' },
+        ...Array.from({ length: row.pages }, (_, i) => ({ name: (i + 1) + '.png', content: png })),
+      ]);
+      sources.push(file);
+    }
+    const originals = sources.map(file => fs.readFileSync(file));
+    const sidecar = path.join(path.dirname(sources[0]), 'keep.txt');
+    fs.writeFileSync(sidecar, 'untracked file');
+    const trash = path.join(mangaRoot, LIBRARY_TRASH_DIRECTORY);
+    const scanner = app.get(ScannerService);
+    await scanner.scanLibrary(mangaLibId, { scopedFolders: [root] });
+    const ds = app.get(DataSource);
+    const series = ds.getRepository(Series);
+    const volumes = ds.getRepository(Volume);
+    const chapters = ds.getRepository(Chapter);
+    const alpha = await series.findOneByOrFail({ name: 'Delete Alpha' });
+    const beta = await series.findOneByOrFail({ name: 'Delete Beta' });
+    const [firstVolume, secondVolume] = await volumes.find({ where: { seriesId: alpha.id }, order: { minNumber: 'ASC' } });
+    const [first, remaining] = await chapters.find({ where: { volumeId: firstVolume.id }, order: { minNumber: 'ASC' } });
+    const inSecond = await chapters.findOneByOrFail({ volumeId: secondVolume.id });
+    const [foreignVolume, otherVolume] = await volumes.find({ where: { seriesId: beta.id }, order: { minNumber: 'ASC' } });
+    const foreignChapter = await chapters.findOneByOrFail({ volumeId: foreignVolume.id });
+    expect(alpha.pages).toBe(9);
+    expect(alpha.coverImageFileId).toBe(first.coverImageFileId);
+    expect(remaining.coverImageFileId).not.toBe(first.coverImageFileId);
+    await chapters.update(first.id, { wordCount: 50 });
+    await chapters.update(remaining.id, { wordCount: 30 });
+    await chapters.update(inSecond.id, { wordCount: 40 });
+    await scanner.recalculateSeriesTotalsAndCovers(alpha.id);
+    await ds.getRepository(LibrarySeries).insert({ libraryId: secretLibId, seriesId: alpha.id });
+
+    const http = request(app.getHttpServer());
+    const admin = 'Bearer ' + adminToken;
+    await http.delete('/api/Chapter?chapterId=' + first.id)
+      .set('Authorization', 'Bearer ' + userToken).expect(403);
+    const events = jest.spyOn(app.get(SignalRService), 'sendMessage').mockResolvedValue(undefined);
+    try {
+      const bulkUrl = '/api/Chapter/delete-multiple?seriesId=' + alpha.id;
+      await http.post(bulkUrl).set('Authorization', admin)
+        .send({ chapterIds: [first.id, foreignChapter.id] }).expect(400);
+      await http.post(bulkUrl).set('Authorization', admin)
+        .send({ chapterIds: [first.id], volumeIds: [foreignVolume.id] }).expect(400);
+      await http.post(bulkUrl).set('Authorization', admin)
+        .send({ chapterIds: [first.id, 0] }).expect(400);
+      expect((await series.findOneByOrFail({ id: alpha.id })).pages).toBe(9);
+      expect(await chapters.existsBy({ id: first.id })).toBe(true);
+      expect(await chapters.existsBy({ id: foreignChapter.id })).toBe(true);
+      expect(events).not.toHaveBeenCalled();
+
+      const fileRepo = ds.getRepository(MangaFile);
+      const firstFile = await fileRepo.findOneByOrFail({ chapterId: first.id });
+      const foreignFile = await fileRepo.findOneByOrFail({ chapterId: foreignChapter.id });
+      await fileRepo.update(foreignFile.id, { filePath: firstFile.filePath });
+      try {
+        await http.delete('/api/Chapter?chapterId=' + first.id).set('Authorization', admin).expect(409);
+      } finally {
+        await fileRepo.update(foreignFile.id, { filePath: foreignFile.filePath });
+      }
+      await fileRepo.update(firstFile.id, { filePath: path.join(secretRoot, 'outside-library.cbz') });
+      try {
+        await http.delete('/api/Chapter?chapterId=' + first.id).set('Authorization', admin).expect(409);
+      } finally {
+        await fileRepo.update(firstFile.id, { filePath: firstFile.filePath });
+      }
+      const outside = path.join(tmpRoot, 'outside-catalog-deletion');
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(outside, 'keep.cbz'), originals[0]);
+      const linkedFolder = path.join(root, 'linked-folder');
+      fs.symlinkSync(outside, linkedFolder, process.platform === 'win32' ? 'junction' : 'dir');
+      await fileRepo.update(firstFile.id, { filePath: path.join(linkedFolder, 'keep.cbz') });
+      try {
+        await http.delete('/api/Chapter?chapterId=' + first.id).set('Authorization', admin).expect(409);
+        expect(fs.readFileSync(path.join(outside, 'keep.cbz'))).toEqual(originals[0]);
+      } finally {
+        await fileRepo.update(firstFile.id, { filePath: firstFile.filePath });
+        fs.unlinkSync(linkedFolder);
+      }
+
+      const rename = fsp.rename;
+      let moved = 0;
+      const failMove = jest.spyOn(fsp, 'rename').mockImplementation(async (source, destination) => {
+        if (sources.includes(String(source)) && ++moved === 2) throw new Error('fixture move failure');
+        await rename(source, destination);
+      });
+      try {
+        await http.post(bulkUrl).set('Authorization', admin)
+          .send({ chapterIds: [first.id], volumeIds: [secondVolume.id] }).expect(500);
+      } finally {
+        failMove.mockRestore();
+      }
+      expect(moved).toBe(2);
+      expect(sources.map(file => fs.readFileSync(file))).toEqual(originals);
+      expect(await chapters.existsBy({ id: first.id })).toBe(true);
+      expect(events).not.toHaveBeenCalled();
+
+      // Make the chapter deletion fail after the transaction has deleted the selected volume.
+      await ds.query(
+        'CREATE TRIGGER CatalogDeletionFixtureFailure BEFORE DELETE ON Chapter ' +
+        'WHEN OLD.id = ' + first.id + " BEGIN SELECT RAISE(ABORT, 'fixture deletion failure'); END",
+      );
+      try {
+        await http.post(bulkUrl).set('Authorization', admin)
+          .send({ chapterIds: [first.id], volumeIds: [secondVolume.id] }).expect(500);
+      } finally {
+        await ds.query('DROP TRIGGER CatalogDeletionFixtureFailure');
+      }
+      expect(await chapters.existsBy({ id: first.id })).toBe(true);
+      expect(await chapters.existsBy({ id: inSecond.id })).toBe(true);
+      expect(await volumes.existsBy({ id: secondVolume.id })).toBe(true);
+      expect((await series.findOneByOrFail({ id: alpha.id })).pages).toBe(9);
+      expect(sources.map(file => fs.readFileSync(file))).toEqual(originals);
+      expect(events).not.toHaveBeenCalled();
+
+      const queue = app.get(JobQueueService);
+      queue.setWorkersEnabled(false);
+      try {
+        const job = await queue.enqueue('catalog.delete-media', {
+          chapterIds: [first.id, Number.MAX_SAFE_INTEGER], volumeIds: [], expectedSeriesId: alpha.id, allowMissing: false,
+        }, { queue: TaskSchedulerConstants.ScanQueue });
+        const files = new CatalogDeletionFiles(configDir, job.id);
+        await files.stage(await files.plan(ds.manager, [{
+          id: firstFile.id, filePath: firstFile.filePath, libraryId: mangaLibId,
+        }]));
+        expect(fs.existsSync(sources[0])).toBe(false);
+        await ds.getRepository(JobQueueItem).update(job.id, {
+          status: 'running', attempts: 1, heartbeatAtUtc: '2000-01-01T00:00:00.000Z',
+        });
+        await queue.drainQueueForTests(TaskSchedulerConstants.ScanQueue);
+        expect(await queue.getJob(job.id)).toMatchObject({ status: 'failed', resultJson: '{"httpStatus":404}' });
+        expect(fs.readFileSync(sources[0])).toEqual(originals[0]);
+        expect(await fileRepo.existsBy({ id: firstFile.id })).toBe(true);
+      } finally {
+        queue.setWorkersEnabled(true);
+      }
+
+      const one = await http.delete('/api/Chapter?chapterId=' + first.id).set('Authorization', admin).expect(200);
+      expect(one.body).toBe(true);
+      expect(await chapters.existsBy({ id: first.id })).toBe(false);
+      expect(await fileRepo.existsBy({ id: firstFile.id })).toBe(false);
+      expect(fs.existsSync(sources[0])).toBe(false);
+      expect(fs.readFileSync(sources[1])).toEqual(originals[1]);
+      expect(fs.readFileSync(sources[2])).toEqual(originals[2]);
+      expect((await volumes.findOneByOrFail({ id: firstVolume.id }))).toMatchObject({
+        pages: 3, wordCount: 30, coverImageFileId: remaining.coverImageFileId,
+      });
+      expect((await series.findOneByOrFail({ id: alpha.id }))).toMatchObject({
+        pages: 7, wordCount: 70, coverImageFileId: remaining.coverImageFileId,
+      });
+      expect(events).toHaveBeenCalledWith(MessageFactory.ChapterRemoved, expect.objectContaining({
+        body: expect.objectContaining({ seriesId: alpha.id, chapterIds: [first.id] }),
+      }), false);
+
+      const mixed = await http.post(bulkUrl).set('Authorization', admin)
+        .send({ chapterIds: [remaining.id, remaining.id, inSecond.id], volumeIds: [secondVolume.id] }).expect(200);
+      expect(mixed.body).toBe(true);
+      expect(await volumes.countBy({ seriesId: alpha.id })).toBe(0);
+      expect((await series.findOneByOrFail({ id: alpha.id }))).toMatchObject({
+        pages: 0, wordCount: 0, folderPath: null, lowestFolderPath: null, coverImageFileId: null,
+      });
+      expect(events).toHaveBeenCalledWith(MessageFactory.VolumeRemoved, expect.objectContaining({
+        body: expect.objectContaining({ seriesId: alpha.id, volumeIds: expect.arrayContaining([firstVolume.id, secondVolume.id]) }),
+      }), false);
+      expect(await chapters.existsBy({ id: foreignChapter.id })).toBe(true);
+
+      const volumeLookup = await http.post('/api/Volume/multiple').set('Authorization', admin)
+        .send([foreignVolume.id]).expect(200);
+      expect(volumeLookup.body).toEqual([expect.objectContaining({ id: foreignVolume.id })]);
+      const volumeDelete = await http.post('/api/Volume/delete-multiple?seriesId=' + beta.id).set('Authorization', admin)
+        .send({ volumeIds: [foreignVolume.id] }).expect(200);
+      expect(volumeDelete.body).toBe(true);
+      expect(await volumes.existsBy({ id: foreignVolume.id })).toBe(false);
+      expect(await chapters.existsBy({ id: foreignChapter.id })).toBe(false);
+      expect(fs.readFileSync(sources[4])).toEqual(originals[4]);
+      expect(await volumes.existsBy({ id: otherVolume.id })).toBe(true);
+
+      const removed = await http.post('/api/Series/delete-multiple').set('Authorization', admin)
+        .send({ seriesIds: [alpha.id, beta.id] }).expect(200);
+      expect(removed.body).toBe(true);
+      expect(await series.existsBy({ id: alpha.id })).toBe(false);
+      expect(await ds.getRepository(LibrarySeries).countBy({ seriesId: alpha.id })).toBe(0);
+      for (const libraryId of [mangaLibId, secretLibId]) {
+        expect(events).toHaveBeenCalledWith(MessageFactory.SeriesRemoved, {
+          name: MessageFactory.SeriesRemoved,
+          body: { libraryId, seriesId: alpha.id, catalogDeleted: true },
+        }, false);
+      }
+      expect(sources.every(file => !fs.existsSync(file))).toBe(true);
+      expect(fs.readFileSync(sidecar, 'utf8')).toBe('untracked file');
+      const snapshots = fs.readdirSync(trash);
+      for (const [i, source] of sources.entries()) {
+        const preserved = snapshots.map(snapshot => path.join(trash, snapshot, path.relative(mangaRoot, source)))
+          .filter(file => fs.existsSync(file));
+        expect(preserved).toHaveLength(1);
+        expect(fs.readFileSync(preserved[0])).toEqual(originals[i]);
+      }
+      await scanner.scanLibrary(mangaLibId, { force: true, scopedFolders: [root, trash] });
+      await scanner.scanLibrary(mangaLibId, { force: true });
+      expect(await series.countBy({ name: 'Delete Alpha' })).toBe(0);
+      expect(await series.countBy({ name: 'Delete Beta' })).toBe(0);
+    } finally {
+      events.mockRestore();
+    }
   });
 });

@@ -76,7 +76,8 @@ function mapPaginatedResult<T, U>(fn: (t: T) => U) {
 
 type StreamResult = 'has-items' | 'empty' | 'error';
 
-const dashboardReloadEvents: string[] = [EVENTS.DashboardUpdate, EVENTS.SeriesAdded, EVENTS.SeriesRemoved, EVENTS.ScanSeries];
+const dashboardReloadEvents: string[] = [EVENTS.DashboardUpdate, EVENTS.SeriesAdded, EVENTS.SeriesRemoved,
+  EVENTS.ScanSeries, EVENTS.ChapterRemoved, EVENTS.VolumeRemoved];
 
 @Component({
   selector: 'app-dashboard',
