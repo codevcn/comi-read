@@ -46,6 +46,7 @@ export interface AppConfig {
   ingestMinFreeBytes: number;
   ingestMaxChunkBytes: number;
   ingestMaxFileBytes: number;
+  queueWorkersEnabled: boolean;
 }
 
 const DEFAULT_VERSION = '0.9.2.2';
@@ -180,6 +181,9 @@ export function loadAppConfig(overrides?: Partial<AppConfig>): AppConfig {
     ingestMaxFileBytes: Number(
       overrides?.ingestMaxFileBytes ?? process.env.INGEST_MAX_FILE_BYTES ?? 512 * 1024 * 1024,
     ),
+    queueWorkersEnabled:
+      overrides?.queueWorkersEnabled ??
+      (process.env.COMI_QUEUE_WORKERS ?? 'true').toLowerCase() !== 'false',
     ...overrides,
   };
 }

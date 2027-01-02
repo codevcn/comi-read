@@ -18,7 +18,7 @@ import {
   untracked,
   viewChild
 } from '@angular/core';
-import {AsyncPipe, NgClass, NgStyle, PercentPipe} from '@angular/common';
+import {AsyncPipe, NgClass, NgStyle} from '@angular/common';
 import {ActivatedRoute, Router} from '@angular/router';
 import {
   BehaviorSubject,
@@ -26,13 +26,14 @@ import {
   concat,
   debounceTime,
   filter,
-  forkJoin,
   fromEvent,
   map,
   Observable,
   of,
   ReplaySubject,
   Subject,
+  switchMap,
+  takeUntil,
   tap
 } from 'rxjs';
 import {ChangeContext, LabelType, NgxSliderModule, Options} from '@angular-slider/ngx-slider';
@@ -89,11 +90,12 @@ import {
   EnumOption,
   SettingSelectComponent
 } from "../../../settings/_components/setting-enum-select/setting-select.component";
+import {BreakpointService} from "../../../_services/breakpoint.service";
 import {PrefetchChapterInfo} from "../../../_models/readers/prefetch-chapterinfo";
 import {ChapterCapInfo} from "../../../_models/readers/chapter-cap-info";
 
 
-const PREFETCH_PAGES = 10;
+const MAX_PAGED_PREFETCH = 3;
 
 const CHAPTER_ID_NOT_FETCHED = -2;
 const CHAPTER_ID_DOESNT_EXIST = -1;
@@ -176,7 +178,7 @@ function toFormModel(readingProfile: ReadingProfile, mangaReaderService: MangaRe
   imports: [NgStyle, LoadingComponent, SwipeDirective, CanvasRendererComponent, SingleRendererComponent,
     DoubleRendererComponent, DoubleReverseRendererComponent, DoubleNoCoverRendererComponent, InfiniteScrollerComponent,
     NgxSliderModule, FormRoot, FormField, SettingSelectComponent, FittingIconPipe, ReaderModeIconPipe,
-    FullscreenIconPipe, TranslocoDirective, PercentPipe, NgClass, AsyncPipe, DblClickDirective, NgbTooltip]
+    FullscreenIconPipe, TranslocoDirective, NgClass, AsyncPipe, DblClickDirective, NgbTooltip]
 })
 export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
@@ -215,6 +217,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly mangaReaderService = inject(MangaReaderService);
   private readonly keyBindService = inject(KeyBindService);
   private readonly entityTitleService = inject(EntityTitleService);
+  private readonly breakpointService = inject(BreakpointService);
+
+  private readonly widthControl = viewChild<ElementRef<HTMLElement>>('widthControl');
 
 
   libraryId!: number;
@@ -287,27 +292,32 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly effectiveLayoutMode = computed(() =>
     this.forcedSingleLayout() ? LayoutMode.Single : this.formModel().layoutMode);
   /**
-   * Splitting and scaling only apply to a single-page, non-webtoon layout.
+   * Splitting only applies to a single-page, non-webtoon layout.
    */
-  private readonly splitAndFitDisabled = computed(() =>
+  private readonly pageSplitDisabled = computed(() =>
     this.isReaderModeWebtoon() || this.effectiveLayoutMode() !== LayoutMode.Single);
+  /**
+   * Scaling applies to both single-page and webtoon layouts.
+   */
+  protected readonly fittingDisabled = computed(() =>
+    !this.isReaderModeWebtoon() && this.effectiveLayoutMode() !== LayoutMode.Single);
   private readonly coercedSplitAndFit = computed(() => {
     const model = this.formModel();
-    const coerce = this.splitAndFitDisabled();
 
     return {
-      pageSplitOption: coerce ? PageSplitOption.NoSplit : model.pageSplitOption,
-      fittingOption: coerce ? FITTING_OPTION.HEIGHT : model.fittingOption,
+      pageSplitOption: this.pageSplitDisabled() ? PageSplitOption.NoSplit : model.pageSplitOption,
+      fittingOption: this.fittingDisabled() ? FITTING_OPTION.HEIGHT : model.fittingOption,
     };
   });
   /**
-   * Width override is only valid when scaling is Width and splitting is Fit or in webtoon mode.
+   * Width override is available in both single-page and webtoon layouts.
    */
-  private readonly widthOverrideEnabled = computed(() => {
-    if (this.isReaderModeWebtoon()) return true;
-    const {pageSplitOption, fittingOption} = this.coercedSplitAndFit();
-
-    return pageSplitOption === PageSplitOption.FitSplit && fittingOption === FITTING_OPTION.WIDTH;
+  protected readonly widthOverrideEnabled = computed(() =>
+    this.isReaderModeWebtoon() || this.effectiveLayoutMode() === LayoutMode.Single);
+  protected readonly widthOverrideSuppressed = computed(() => {
+    const profile = this.readingProfile();
+    if (!profile) return false;
+    return this.breakpointService.activeBreakpoint() <= profile.disableWidthOverride;
   });
   //#endregion
 
@@ -320,8 +330,8 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     // Note: deliberately not disabled on screenTooSmall. A narrow screen falls back to Single, but
     // the user can still pick Double and keep it - it just doesn't apply until there's room for it.
     disabled(p.layoutMode, {when: () => this.isReaderModeWebtoon()});
-    disabled(p.pageSplitOption, {when: () => this.splitAndFitDisabled()});
-    disabled(p.fittingOption, {when: () => this.splitAndFitDisabled()});
+    disabled(p.pageSplitOption, {when: () => this.pageSplitDisabled()});
+    disabled(p.fittingOption, {when: () => this.fittingDisabled()});
     disabled(p.pageOffset, {when: () => this.isReaderModeWebtoon() || this.effectiveLayoutMode() === LayoutMode.Single});
     disabled(p.widthSlider, {when: () => !this.widthOverrideEnabled()});
   });
@@ -388,11 +398,11 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   canvasImage = new Image();
 
-  /**
-   * A circular array of size PREFETCH_PAGES. Maintains prefetched Images around the current page to load from to avoid loading animation.
-   * @see CircularArray
-   */
-  cachedImages = signal<Array<HTMLImageElement>>([]);
+  private readonly cachedImages = new Map<number, HTMLImageElement>();
+  protected readonly debugCachedPages = () => this.cachedImages.entries();
+  private readonly chapterChanged = new Subject<void>();
+  private readonly adjacentImages = new Set<HTMLImageElement>();
+  private activeImageEvents?: AbortController;
   /**
    * A stack of the chapter ids we come across during continuous reading mode. When we traverse a boundary, we use this to avoid extra API calls.
    * @see Stack
@@ -493,6 +503,16 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
    * If extended settings area is visible. Blocks auto-closing of menu.
    */
   settingsOpen = signal<boolean>(false);
+  /**
+   * If the floating width override popover is visible. Blocks auto-closing of menu.
+   */
+  protected readonly widthPopoverOpen = signal<boolean>(false);
+  private readonly overlayMenuPinned = computed(() => this.settingsOpen() || this.widthPopoverOpen());
+  /**
+   * Tracks overlay-button changes to fittingOption so packReadingProfile persists scalingOption
+   * even when the settings select control was not touched directly.
+   */
+  private fittingOptionTouched = false;
   /**
    * A map of bookmarked pages to chapterTitle. Used for O(1) lookup time if a page is bookmarked or not.
    */
@@ -619,6 +639,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   CurrentPageBookmarked = computed(() => this.bookmarks().hasOwnProperty(this.pageNum()));
+  readonly bookmarksPending = signal(false);
 
   // This is for the pagination area
 
@@ -643,7 +664,32 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     return 'right-side';
   });
 
+  protected readonly headerSeriesName = computed(() =>
+    this.chapterInfo()?.seriesName || this.title());
+
+  protected readonly headerChapterLabel = computed(() => {
+    if (this.bookmarkMode()) {
+      return this.chapterTitleLabel();
+    }
+    const info = this.chapterInfo();
+    const raw = (info?.chapterNumber && info.chapterNumber !== '-100000'
+      ? info.chapterNumber
+      : (this.title() || '')).trim();
+    if (!raw) return '';
+    return /^(chapter|chương)\s+/i.test(raw) ? raw : `Chapter ${raw}`;
+  });
+
   protected readonly fittingOption = computed(() => this.effectiveModel().fittingOption);
+  protected readonly fittingOptionKey = computed(() => {
+    switch (this.fittingOption()) {
+      case FITTING_OPTION.HEIGHT:
+        return 'height';
+      case FITTING_OPTION.WIDTH:
+        return 'width';
+      case FITTING_OPTION.ORIGINAL:
+        return 'original';
+    }
+  });
 
   constructor() {
     this.navService.hideNavBar();
@@ -670,6 +716,10 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
       async (e) => {
         switch (e.target) {
           case KeyBindTarget.Escape:
+            if (this.widthPopoverOpen()) {
+              this.closeWidthPopover();
+              return;
+            }
             if (this.menuOpen()) {
               this.toggleMenu();
               return;
@@ -725,6 +775,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
           case KeyBindTarget.NavigateToSettings:
           {
             this.toggleMenu();
+            this.widthPopoverOpen.set(false);
             this.settingsOpen.set(!this.settingsOpen());
             this.cdRef.markForCheck();
             break;
@@ -747,7 +798,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    this.getPageFn = this.getPage.bind(this);
+    this.getPageFn = page => this.layoutMode() === LayoutMode.Single ? new Image() : this.getPage(page);
 
     this.libraryId = parseInt(libraryId, 10);
     this.seriesId = parseInt(seriesId, 10);
@@ -790,8 +841,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.profileSession.autosave(toObservable(this.persistableSettings, {injector: this.injector}), 300);
 
     this.currentImage$.pipe(
+      takeUntilDestroyed(this.destroyRef),
       filter(() => this.readerMode() !== ReaderMode.Webtoon),
-      filter(img => !!img),
+      filter(img => !!img?.complete),
       tap(() => {
         this.imageElement()?.nativeElement?.focus();
       }),
@@ -814,6 +866,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.clearPageImages();
     this.readerService.resetOverrideStyles();
     this.navService.showNavBar();
     this.navService.showSideNav();
@@ -874,6 +927,16 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.screenTooSmall.set(window.innerWidth <= window.innerHeight);
   }
 
+  @HostListener('document:pointerdown', ['$event'])
+  onDocumentPointerDown(event: PointerEvent) {
+    if (!this.widthPopoverOpen()) return;
+    const container = this.widthControl()?.nativeElement;
+    if (container && event.target instanceof Node && container.contains(event.target)) {
+      return;
+    }
+    this.closeWidthPopover();
+  }
+
   private openReadingProfile(readingProfile: ReadingProfile) {
     this.applyReadingProfile(readingProfile);
     this.setupReaderSettings();
@@ -882,6 +945,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private applyReadingProfile(readingProfile: ReadingProfile) {
+    this.fittingOptionTouched = false;
     this.formModel.set(toFormModel(readingProfile, this.mangaReaderService));
     this.formGroup().reset();
 
@@ -1037,34 +1101,30 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   /**
    * Gets a page from cache else gets a brand new Image
    * @param pageNum Page Number to load
-   * @param forceNew Forces to fetch a new image
-   * @param chapterId ChapterId to fetch page from. Defaults to current chapterId. Not used when in bookmark mode
+   * @param priority Lower priority for speculative pages.
    * @returns HTMLImageElement | undefined
    */
-   getPage(pageNum: number, chapterId: number = this.chapterId(), forceNew: boolean = false) {
-
-    let img: HTMLImageElement | undefined;
-    if (this.bookmarkMode()) {
-      img = this.cachedImages().find(img => this.readerService.imageUrlToPageNum(img.src) === pageNum);
-    }
-    else {
-      img = this.cachedImages().find(img => {
-        const urlChapterId = this.readerService.imageUrlToChapterId(img.src);
-        const urlPageNum = this.readerService.imageUrlToPageNum(img.src);
-         return urlPageNum === pageNum && (urlChapterId == chapterId || urlChapterId === -1);
-        });
+  getPage(pageNum: number, priority: 'high' | 'low' = 'high') {
+    const cached = this.cachedImages.get(pageNum);
+    if (cached && (!cached.complete || cached.naturalWidth > 0)) {
+      if (priority === 'high') cached.fetchPriority = priority;
+      return cached;
     }
 
-    if (!img || forceNew) {
-      img = new Image();
-      img.src = this.getPageUrl(pageNum, chapterId);
-      img.onload = () => {
-        this.currentImage.next(img!);
-        this.cdRef.markForCheck();
-      }
-    }
+    const image = new Image();
+    image.fetchPriority = priority;
+    image.src = this.getPageUrl(pageNum);
+    this.cachedImages.set(pageNum, image);
+    return image;
+  }
 
-    return img;
+  private clearPageImages() {
+    this.activeImageEvents?.abort();
+    for (const image of [...this.cachedImages.values(), ...this.adjacentImages]) {
+      if (!image.complete) image.removeAttribute('src');
+    }
+    this.cachedImages.clear();
+    this.adjacentImages.clear();
   }
 
 
@@ -1117,6 +1177,10 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
 
   init(firstLoad: boolean, direction: 'Next' | 'Prev' | 'None' = 'None') {
+    this.chapterChanged.next();
+    this.clearPageImages();
+    this.bookmarks.set({});
+    this.bookmarksPending.set(!this.bookmarkMode());
     this.nextChapterId = CHAPTER_ID_NOT_FETCHED;
     this.prevChapterId = CHAPTER_ID_NOT_FETCHED;
     this.nextChapterDisabled.set(false);
@@ -1129,10 +1193,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.pageNum.set(0);
     this.pagingDirectionSubject.next(PAGING_DIRECTION.FORWARD);
     this.inSetup.set(true);
-    this.canvasImage.src = '';
+    this.canvasImage = new Image();
+    this.currentImage.next(null);
     this.cdRef.markForCheck();
-
-    this.cachedImages.set(Array.from({length: PREFETCH_PAGES}, () => new Image()));
 
     if (this.goToPageEvent) {
       // There was a bug where goToPage was emitting old values into infinite scroller between chapter loads. We explicitly clear it out between loads,
@@ -1141,7 +1204,10 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     if (this.bookmarkMode()) {
-      this.readerService.getBookmarkInfo(this.seriesId).subscribe(bookmarkInfo => {
+      this.readerService.getBookmarkInfo(this.seriesId).pipe(
+        takeUntil(this.chapterChanged),
+        takeUntilDestroyed(this.destroyRef),
+      ).subscribe(bookmarkInfo => {
         this.setPageNum(0);
         this.title.set(bookmarkInfo.seriesName);
         this.libraryType = bookmarkInfo.libraryType;
@@ -1162,37 +1228,40 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    forkJoin({
-      progress: this.readerService.getProgress(this.chapterId()),
-      chapterInfo: this.readerService.getChapterInfo(this.chapterId(), true),
-      bookmarks: this.readerService.getBookmarks(this.chapterId()),
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(results => {
-      if (this.readingListMode && (results.chapterInfo.seriesFormat === MangaFormat.EPUB || results.chapterInfo.seriesFormat === MangaFormat.PDF)) {
+    const chapterId = this.chapterId();
+    this.readerService.getChapterInfo(chapterId, true).pipe(
+      switchMap(chapterInfo => chapterInfo.pagesRead !== undefined
+        ? of({ chapterInfo, page: chapterInfo.pagesRead })
+        : this.readerService.getProgress(chapterId).pipe(map(progress => ({ chapterInfo, page: progress.pageNum })))),
+      takeUntil(this.chapterChanged),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({chapterInfo, page: resumePage}) => {
+      if (this.readingListMode && (chapterInfo.seriesFormat === MangaFormat.EPUB || chapterInfo.seriesFormat === MangaFormat.PDF)) {
         // Redirect to the book reader
         const params = this.readerService.getQueryParamsObject(this.incognitoMode(), this.readingListMode, this.readingListId);
-        this.router.navigate(this.readerService.getNavigationArray(results.chapterInfo.libraryId, results.chapterInfo.seriesId, this.chapterId(), results.chapterInfo.seriesFormat), {queryParams: params});
+        this.router.navigate(this.readerService.getNavigationArray(chapterInfo.libraryId, chapterInfo.seriesId, chapterId, chapterInfo.seriesFormat), {queryParams: params});
         return;
       }
 
-      const seriesChanged = !firstLoad && results.chapterInfo.seriesId !== this.seriesId;
-      this.chapterInfo.set(results.chapterInfo);
-      this.seriesId = results.chapterInfo.seriesId;
-      this.libraryId = results.chapterInfo.libraryId;
+      const seriesChanged = !firstLoad && chapterInfo.seriesId !== this.seriesId;
+      this.chapterInfo.set(chapterInfo);
+      this.seriesId = chapterInfo.seriesId;
+      this.libraryId = chapterInfo.libraryId;
       if (!firstLoad) {
         this.replaceReaderUrl();
       }
       if (seriesChanged) {
-        const {libraryId, seriesId, seriesName} = results.chapterInfo;
+        const {libraryId, seriesId, seriesName} = chapterInfo;
         this.profileSession.switchTo$({libraryId, seriesId, seriesName}).subscribe();
       }
 
-      this.mangaReaderService.load(results.chapterInfo);
+      this.mangaReaderService.load(chapterInfo);
 
-      this.volumeId = results.chapterInfo.volumeId;
-      this.maxPages.set(results.chapterInfo.pages);
+      this.volumeId = chapterInfo.volumeId;
+      this.maxPages.set(chapterInfo.pages);
 
 
-      let page = results.progress.pageNum;
+      let page = resumePage;
 
       // Handle an edge case where there is only 1 page, save progress instantly as progress saving is gated on pagination
       // Note: If this is a re-read, page will be 1 so we need to handle that
@@ -1223,43 +1292,50 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
       page = this.adjustPagesForDoubleRenderer(page);
 
-      this.totalSeriesPages.set(results.chapterInfo.seriesTotalPages);
-      this.totalSeriesPagesRead.set(results.chapterInfo.seriesTotalPagesRead - page);
+      this.totalSeriesPages.set(chapterInfo.seriesTotalPages);
+      this.totalSeriesPagesRead.set(chapterInfo.seriesTotalPagesRead - page);
 
-      this.setPageNum(page); // first call
-      this.goToPageEvent = new BehaviorSubject<number>(this.pageNum());
-
-      this.libraryType = results.chapterInfo.libraryType;
-      this.title.set(results.chapterInfo.title);
-
-      this.inSetup.set(false);
+      this.libraryType = chapterInfo.libraryType;
+      this.title.set(chapterInfo.title);
 
       // On a series switch this runs once the new series' profile has loaded, see switchReadingProfile
       if (!seriesChanged) {
         this.switchToWebtoonReaderIfPagesLikelyWebtoon();
       }
+      this.setPageNum(page);
+      this.goToPageEvent = new BehaviorSubject<number>(this.pageNum());
+      this.inSetup.set(false);
       this.cdRef.markForCheck();
 
-      // From bookmarks, create map of pages to make lookup time O(1)
-      this.setupBookmarks(results.bookmarks);
-
-      this.fetchAdjacentChapters(this.chapterId());
       this.render();
+      this.fetchAdjacentChapters(chapterId);
+      this.readerService.getBookmarks(chapterId).pipe(
+        catchError(() => of(null)),
+        takeUntil(this.chapterChanged),
+        takeUntilDestroyed(this.destroyRef),
+      ).subscribe(bookmarks => {
+        if (bookmarks) this.setupBookmarks(bookmarks);
+        this.bookmarksPending.set(false);
+      });
     }, () => {
       setTimeout(() => {
-        this.closeReader();
+        if (!this.destroyRef.destroyed && chapterId === this.chapterId()) this.closeReader();
       }, 200);
     });
   }
 
   private fetchAdjacentChapters(chapterId: number) {
-    this.readerService.getNextChapter(this.seriesId, this.volumeId, chapterId, this.readingListId).subscribe(nextId => {
+    this.readerService.getNextChapter(this.seriesId, this.volumeId, chapterId, this.readingListId).pipe(
+      takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef),
+    ).subscribe(nextId => {
       if (chapterId !== this.chapterId()) return;
       this.nextChapterId = nextId;
       this.nextChapterDisabled.set(nextId === CHAPTER_ID_DOESNT_EXIST || nextId === chapterId);
       this.prefetchAdjacentChapters();
     });
-    this.readerService.getPrevChapter(this.seriesId, this.volumeId, chapterId, this.readingListId).subscribe(prevId => {
+    this.readerService.getPrevChapter(this.seriesId, this.volumeId, chapterId, this.readingListId).pipe(
+      takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef),
+    ).subscribe(prevId => {
       if (chapterId !== this.chapterId()) return;
       this.prevChapterId = prevId;
       this.prevChapterDisabled.set(prevId === CHAPTER_ID_DOESNT_EXIST || prevId === chapterId);
@@ -1272,7 +1348,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.nextChapterPrefetched && this.nextChapterId > 0 && currentPage >= this.maxPages() - PREFETCH_PAGE_WINDOW) {
       this.nextChapterPrefetched = true;
       const nextChapterId = this.nextChapterId;
-      this.readerService.getChapterInfo(nextChapterId).pipe(catchError(() => of(null))).subscribe(info => {
+      this.readerService.getChapterInfo(nextChapterId).pipe(
+        catchError(() => of(null)), takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef),
+      ).subscribe(info => {
         if (!info || nextChapterId !== this.nextChapterId) return;
         this.nextChapter.set({chapterId: nextChapterId, info});
         this.prefetchStartOfChapter(nextChapterId, info.pages, PAGING_DIRECTION.FORWARD);
@@ -1281,7 +1359,9 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.prevChapterPrefetched && this.prevChapterId > 0 && currentPage <= PREFETCH_PAGE_WINDOW) {
       this.prevChapterPrefetched = true;
       const prevChapterId = this.prevChapterId;
-      this.readerService.getChapterInfo(prevChapterId).pipe(catchError(() => of(null))).subscribe(info => {
+      this.readerService.getChapterInfo(prevChapterId).pipe(
+        catchError(() => of(null)), takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef),
+      ).subscribe(info => {
         if (!info || prevChapterId !== this.prevChapterId) return;
         this.prevChapter.set({chapterId: prevChapterId, info});
         this.prefetchStartOfChapter(prevChapterId, info.pages, PAGING_DIRECTION.BACKWARDS);
@@ -1355,23 +1435,24 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   cancelMenuCloseTimer() {
     if (this.menuTimeout) {
       clearTimeout(this.menuTimeout);
+      this.menuTimeout = undefined;
     }
   }
 
   /**
-   * Whenever the menu is interacted with, restart the timer. However, if the settings menu is open, don't restart, just cancel the timeout.
+   * Whenever the menu is interacted with, restart the timer. However, if the settings menu or
+   * width popover is open, don't restart, just cancel the timeout.
    */
   resetMenuCloseTimer() {
-    if (this.menuTimeout) {
-      clearTimeout(this.menuTimeout);
-      if (!this.settingsOpen() && this.autoCloseMenu()) {
-        this.startMenuCloseTimer();
-      }
+    this.cancelMenuCloseTimer();
+    if (!this.overlayMenuPinned() && this.autoCloseMenu()) {
+      this.startMenuCloseTimer();
     }
   }
 
   startMenuCloseTimer() {
-    if (!this.autoCloseMenu()) { return; }
+    this.cancelMenuCloseTimer();
+    if (!this.autoCloseMenu() || this.overlayMenuPinned()) { return; }
 
     this.menuTimeout = setTimeout(() => {
       this.toggleMenu();
@@ -1381,17 +1462,67 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   toggleMenu() {
     this.menuOpen.update(x => !x);
 
-    if (this.menuTimeout) {
-      clearTimeout(this.menuTimeout);
-    }
+    this.cancelMenuCloseTimer();
 
-    if (this.menuOpen() && !this.settingsOpen()) {
+    if (this.menuOpen() && !this.overlayMenuPinned()) {
       this.startMenuCloseTimer();
     } else {
       this.showClickOverlay.set(false);
       this.settingsOpen.set(false);
+      this.widthPopoverOpen.set(false);
       this.cdRef.markForCheck();
     }
+  }
+
+  protected toggleSettings() {
+    const next = !this.settingsOpen();
+    this.settingsOpen.set(next);
+    if (next) {
+      this.widthPopoverOpen.set(false);
+    }
+    this.resetMenuCloseTimer();
+  }
+
+  protected cycleFittingOption() {
+    if (this.fittingDisabled()) return;
+
+    const order = [FITTING_OPTION.HEIGHT, FITTING_OPTION.WIDTH, FITTING_OPTION.ORIGINAL];
+    const current = this.fittingOption();
+    const next = order[(order.indexOf(current) + 1) % order.length];
+
+    this.fittingOptionTouched = true;
+    this.formModel.update(model => ({
+      ...model,
+      fittingOption: next,
+      widthSlider: model.widthSlider > 0 ? 0 : model.widthSlider,
+    }));
+    this.widthPopoverOpen.set(false);
+    this.resetMenuCloseTimer();
+  }
+
+  protected toggleWidthPopover(event?: Event) {
+    event?.stopPropagation();
+    if (!this.widthOverrideEnabled()) return;
+
+    const next = !this.widthPopoverOpen();
+    this.widthPopoverOpen.set(next);
+    if (next) {
+      this.settingsOpen.set(false);
+      this.cancelMenuCloseTimer();
+    } else {
+      this.resetMenuCloseTimer();
+    }
+  }
+
+  protected closeWidthPopover() {
+    if (!this.widthPopoverOpen()) return;
+    this.widthPopoverOpen.set(false);
+    this.resetMenuCloseTimer();
+  }
+
+  protected resetWidthOverride() {
+    this.formModel.update(model => ({...model, widthSlider: 0}));
+    this.cancelMenuCloseTimer();
   }
 
   resetSwipeModifiers() {
@@ -1616,15 +1747,32 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
    * Sets canvasImage's src to current page, but first attempts to use a pre-fetched image
    */
   setCanvasImage() {
-    this.canvasImage = this.getPage(this.pageNum(), this.chapterId(), this.layoutMode() !== LayoutMode.Single);
-    if (!this.canvasImage.complete) {
-      this.canvasImage.addEventListener('load', () => {
-        this.currentImage.next(this.canvasImage);
-      }, false);
-    } else {
-      this.currentImage.next(this.canvasImage);
+    this.activeImageEvents?.abort();
+    const events = new AbortController();
+    this.activeImageEvents = events;
+    const image = this.getPage(this.pageNum());
+    this.canvasImage = image;
+    const window = this.getPagedPrefetchWindow();
+    for (const [page, cached] of this.cachedImages) {
+      if (window.includes(page)) continue;
+      if (!cached.complete) cached.removeAttribute('src');
+      this.cachedImages.delete(page);
     }
 
+    this.currentImage.next(image);
+    const settled = () => {
+      events.abort();
+      this.currentImage.next(image);
+      this.cdRef.markForCheck();
+      for (const page of window) {
+        if (page !== this.pageNum() && !this.cachedImages.has(page)) this.getPage(page, 'low');
+      }
+    };
+    if (image.complete) settled();
+    else {
+      image.addEventListener('load', settled, {signal: events.signal});
+      image.addEventListener('error', settled, {signal: events.signal});
+    }
 
     this.cdRef.markForCheck();
   }
@@ -1741,28 +1889,22 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isLoading.set(false);
   }
 
-  /**
-   * Maintains an array of images (that are requested from backend) around the user's current page. This allows for quick loading (seamless to user)
-   * and also maintains page info (wide image, etc.) due to onload event.
-   */
-  prefetch() {
-    // NOTE: This doesn't allow for any directionality
-    // NOTE: This doesn't maintain 1 image behind at all times
-    for(let i = 0; i <= PREFETCH_PAGES - 3; i++) {
-      const numOffset = this.pageNum() + i;
+  private hasLimitedConnection() {
+    const connection = (navigator as Navigator & {
+      connection?: {saveData?: boolean; effectiveType?: string};
+    }).connection;
+    return !!(connection?.saveData || connection?.effectiveType?.includes('2g') || connection?.effectiveType === '3g');
+  }
 
-      if (numOffset > this.maxPages() - 1) {
-        break;
-      }
-
-      const images = this.cachedImages();
-      const index = (numOffset % images.length + images.length) % images.length;
-      const cachedImagePageNum = this.readerService.imageUrlToPageNum(images[index].src);
-      if (cachedImagePageNum !== numOffset) {
-        const page = this.getPage(numOffset, this.chapterId());
-        this.cachedImages.update(cached => cached.map((img, i) => i === index ? page : img));
-      }
-    }
+  private getPagedPrefetchWindow() {
+    const page = this.pageNum();
+    const forward = this.pagingDirection() === PAGING_DIRECTION.FORWARD;
+    const lead = this.hasLimitedConnection() ? 1 : MAX_PAGED_PREFETCH;
+    const offsets = Array.from({length: lead}, (_, index) => (index + 1) * (forward ? 1 : -1));
+    // Preserve the second image of an active spread, including when reading backwards.
+    return [...new Set([0, ...offsets, forward ? -1 : 1])]
+      .map(offset => page + offset)
+      .filter(index => index >= 0 && index < this.maxPages());
   }
 
 
@@ -1778,7 +1920,6 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.renderPage();
     this.isLoading.set(false);
 
-    this.prefetch();
   }
 
   setReadingDirection() {
@@ -1873,20 +2014,23 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /**
-   * Loads the first 5 images (throwaway cache) from the given chapterId
+   * Speculatively loads the opening page from the given chapter edge.
    * @param chapterId
    * @param totalPages - Number of pages in the chapterId
    * @param direction Used to indicate if the chapter is behind or ahead of current chapter
    */
   prefetchStartOfChapter(chapterId: number, totalPages: number, direction: PAGING_DIRECTION) {
-    const pages = direction === PAGING_DIRECTION.BACKWARDS ?
-      Array.from({ length: Math.min(totalPages, 5) }, (_, i) => totalPages - 1 - i)
-      : Array.from({ length: Math.min(totalPages, 5) }, (_, i) => i);
-
-    pages.forEach(page => {
-      const img = new Image();
-      img.src = this.getPageUrl(page, chapterId);
-    });
+    if (totalPages < 1 || this.hasLimitedConnection()) return;
+    const page = direction === PAGING_DIRECTION.BACKWARDS ? totalPages - 1 : 0;
+    const image = new Image();
+    image.fetchPriority = 'low';
+    this.adjacentImages.add(image);
+    const settled = () => {
+      image.onload = image.onerror = null;
+      this.adjacentImages.delete(image);
+    };
+    image.onload = image.onerror = settled;
+    image.src = this.getPageUrl(page, chapterId);
   }
 
   goToPage(pageNum: number) {
@@ -1973,9 +2117,8 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private renderForReaderMode() {
     // We must set this here because loadPage from render doesn't call if we aren't page splitting
     if (this.readerMode() !== ReaderMode.Webtoon) {
-      this.canvasImage = this.getPage(this.pageNum());
-      this.currentImage.next(this.canvasImage);
       this.pageNumSubject.next({pageNum: this.pageNum(), maxPages: this.maxPages()});
+      this.setCanvasImage();
       this.cdRef.detectChanges(); // Must use detectChanges to ensure ViewChildren get updated again
     }
 
@@ -1994,7 +2137,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
       event.stopPropagation();
       event.preventDefault();
     }
-    if (this.bookmarkMode()) return;
+    if (this.bookmarkMode() || this.bookmarksPending()) return;
     if (!(this.accountService.hasBookmarkRole() || this.accountService.hasAdminRole())) return;
 
     const pageNum = this.pageNum();
@@ -2023,11 +2166,14 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     }
 
+    const chapterId = this.chapterId();
     concat(...apis).subscribe({
       complete: () => {
         /* We already update state ahead of time to give time to image pipeline converting */
       }, error: (err) => {
-        this.setBookmark(pageNum, isDouble, isAlreadyBookmarked);
+        if (!this.destroyRef.destroyed && chapterId === this.chapterId()) {
+          this.setBookmark(pageNum, isDouble, isAlreadyBookmarked);
+        }
       }
     });
 
@@ -2111,7 +2257,7 @@ export class MangaReaderComponent implements OnInit, AfterViewInit, OnDestroy {
     // ScalingOption.Automatic has no FITTING_OPTION of its own - the reader resolves it to Height or
     // Width for the current screen. Only persist a concrete option once the user has actually touched
     // the control, otherwise that resolution would silently destroy their Automatic setting.
-    data.scalingOption = this.formGroup.fittingOption().dirty()
+    data.scalingOption = (this.fittingOptionTouched || this.formGroup.fittingOption().dirty())
       ? this.mangaReaderService.translateFittingOption(modelSettings.fittingOption)
       : profile.scalingOption;
     data.disableWidthOverride = profile.disableWidthOverride;

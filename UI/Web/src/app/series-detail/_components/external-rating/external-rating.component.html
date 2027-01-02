@@ -7,8 +7,14 @@
         <ng-container [ngTemplateOutlet]="kavitaRating" />
       </div>
     } @else {
-      <div class="col-auto custom-col clickable" [ngbPopover]="popContent"
-           [popoverTitle]="t('kavita-tooltip')" popoverClass="md-popover">
+      <div class="col-auto custom-col clickable"
+           [ngbPopover]="popContent"
+           [popoverTitle]="t('kavita-tooltip')"
+           popoverClass="md-popover rating-popover"
+           container="body"
+           placement="bottom-start bottom top"
+           [autoClose]="'outside'"
+           triggers="click">
         <ng-container [ngTemplateOutlet]="kavitaRating" />
       </div>
     }
@@ -47,16 +53,20 @@
   </div>
 
   <ng-template #kavitaRating>
-    <span class="badge rounded-pill ps-0 me-1">
+    <span class="badge rounded-pill ps-0 me-1 d-inline-flex align-items-center rating-badge">
         <app-image classes="me-1" imageUrl="assets/images/logo-64.png?v=2" width="24px" height="24px" />
         @if (hasUserRated()) {
           {{userRating() * 20}}
-        } @else {
-          N/A
+        } @else if (!(overallRating() > 0)) {
+          {{t('no-rating')}}
         }
 
         @if (overallRating() > 0) {
-          + {{overallRating()}}
+          @if (hasUserRated()) {
+            + {{overallRating()}}
+          } @else {
+            {{overallRating()}}
+          }
         }
         @if (hasUserRated() || overallRating() > 0) {
           %
@@ -65,9 +75,17 @@
   </ng-template>
 
   <ng-template #popContent>
-    <ngx-stars [initialStars]="userRating()" (ratingOutput)="updateRating($event)" [size]="2"
-               [maxStars]="5" [color]="starColor" />
-    {{userRating() * 20}}%
+    <div class="rating-popover-content">
+      <ngx-stars [initialStars]="userRating()" (ratingOutput)="updateRating($event)" [size]="2"
+                 [maxStars]="5" [color]="starColor" />
+      <div class="rating-popover-value">
+        @if (hasUserRated() || userRating() > 0) {
+          {{userRating() * 20}}%
+        } @else {
+          {{t('no-rating')}}
+        }
+      </div>
+    </div>
   </ng-template>
 
 </ng-container>

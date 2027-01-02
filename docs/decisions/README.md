@@ -11,6 +11,7 @@ ADRs record **why** the project chose one technical approach over alternatives. 
 | [0003](./0003-ingest-module-and-qt6-client.md) | Place ingest inside `server-nest` and build decoupled C++ Qt 6 + `miniz` desktop client | Accepted | 2026-12-29 |
 | [0004](./0004-oidc-pkce-desktop-auth.md) | Use RFC 8252 + OIDC + PKCE (`S256`) + OS Credential Manager for desktop auth | Accepted | 2026-12-29 |
 | [0005](./0005-rbac-hierarchy-and-personal-libraries.md) | Use DB-backed `RoleInclusions` DAG, personal libraries, self-registration, and remove invites | Accepted | 2026-12-29 |
+| [0006](./0006-scanner-consistency-and-sqlite-scan-lease.md) | Scanner consistency fixes, SQLite atomic scan lease, dynamic `TaskScan`, and single-pass archive inspection | Accepted | 2027-01-01 |
 
 ## Template (`NNNN-short-title.md`)
 

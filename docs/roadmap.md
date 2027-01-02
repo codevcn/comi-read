@@ -32,7 +32,7 @@ Complete the publishing bridge from `kannimy` / AI agent / CLI workflows into cu
 | ID | Planned Work | Scope | Type | Status | Key Constraints / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | CR-09 | Establish a standardized testing system for Comi Read | `scope:server` | `type:verify` | `backlog` | Unify conventions, coverage targets, integration/E2E workflows across backend, web UI, and C++ core |
-| CR-10 | Optimize backend `ScannerService` | `scope:server` | `type:chore` | `backlog` | Profile and improve scan throughput, incremental diffing, DB writes, and memory usage under large libraries |
+| CR-10 | Optimize backend `ScannerService` | `scope:server` | `type:chore` | `in-progress` | Initial pass shipped (`ADR-0006`, migration `0006`, single-pass `inspectArchive()`, batched writes, `benchmark-scanner.ts`); remaining tuning/verification gated on `CR-04` 20k-page benchmark |
 | CR-04 | Medium-scale load benchmark (e.g., 20k pages) for scanner & reader memory bounds | `scope:server` | `type:verify` | `backlog` | Monitor VPS RAM ceiling (`512M` PM2 restart limit) |
 | CR-03 | Docker container build & runtime smoke test (`server-nest/Dockerfile` + `compose.yaml`) | `scope:infra` | `type:verify` | `backlog` | Requires Docker engine |
 | CR-06 | Align `brand-kit/brand-guide.pdf` dark preview with refined dark-pupil variant and `9`-path vector SVG | `scope:docs` | `type:chore` | `backlog` | Cosmetic doc refresh; shipped PNG/SVG/ICO files are already updated |

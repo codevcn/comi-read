@@ -10,6 +10,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   ParseIntPipe,
@@ -31,7 +32,13 @@ import {
   LibraryType,
   MetadataProvider,
 } from '../../common/enums';
-import { normalizePath, resolveContainedPath } from '../../common/path-safety';
+import {
+  areFoldersOverlapping,
+  findBestMatchingRoot,
+  normalizePath,
+  normalizePathForCompare,
+  resolveContainedPath,
+} from '../../common/path-safety';
 import {
   AppUser,
   FolderPath,
@@ -79,6 +86,8 @@ function slugifyLibraryName(raw: string): string {
 @ApiTags('Library')
 @Controller('api/Library')
 export class LibraryController {
+  private readonly logger = new Logger(LibraryController.name);
+
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
@@ -441,6 +450,7 @@ export class LibraryController {
       await this.ensureFolderIfInsideLibrariesRoot(p);
       await this.folderRepo.save(this.folderRepo.create({ path: p, libraryId: lib.id }));
     }
+    await this.warnIfOverlappingFolders(lib.id, lib.name, [...new Set(folders)]);
 
     // Grant owner direct AppUserLibrary link for personal libraries
     if (!isAdmin) {
@@ -529,10 +539,12 @@ export class LibraryController {
     // Only Admins can reassign arbitrary filesystem paths; non-Admin personal libraries stay pinned
     if (req.user!.isAdmin && Array.isArray(body.folders)) {
       await this.folderRepo.delete({ libraryId: lib.id });
-      for (const p of [...new Set(body.folders.map((f: unknown) => normalizePath(String(f ?? ''))).filter(Boolean))]) {
-        await this.ensureFolderIfInsideLibrariesRoot(p as string);
-        await this.folderRepo.save(this.folderRepo.create({ path: p as string, libraryId: lib.id }));
+      const uniqueFolders = [...new Set(body.folders.map((f: unknown) => normalizePath(String(f ?? ''))).filter(Boolean))] as string[];
+      for (const p of uniqueFolders) {
+        await this.ensureFolderIfInsideLibrariesRoot(p);
+        await this.folderRepo.save(this.folderRepo.create({ path: p, libraryId: lib.id }));
       }
+      await this.warnIfOverlappingFolders(lib.id, lib.name, uniqueFolders);
     }
     const rawUpdateTypes = Array.isArray(body.libraryFileTypes)
       ? body.libraryFileTypes
@@ -668,16 +680,55 @@ export class LibraryController {
     return { ok: true };
   }
 
+  private async warnIfOverlappingFolders(libraryId: number, libraryName: string, folders: string[]): Promise<void> {
+    if (folders.length === 0) return;
+    const otherFolders = await this.folderRepo.find({ relations: { library: true } });
+    for (const own of folders) {
+      for (const other of otherFolders) {
+        if (other.libraryId === libraryId || !other.path) continue;
+        if (areFoldersOverlapping(own, other.path)) {
+          this.logger.warn(
+            `Library #${libraryId} ("${libraryName}") folder "${own}" overlaps with library #${other.libraryId} ` +
+              `("${other.library?.name ?? other.libraryId}") folder "${other.path}". ` +
+              `Allowed, and MangaFile records stay isolated per library.`,
+          );
+        }
+      }
+    }
+  }
+
   @Post('scan-folder')
   @RequireRoles(PolicyConstants.AdminRole)
   @HttpCode(200)
   async scanFolder(@Body() body: { folderPath: string; abortOnNoSeriesMatch?: boolean }) {
     const norm = normalizePath(body.folderPath ?? '');
+    if (!norm) throw new BadRequestException('folderPath is required');
     const libs = await this.libraryRepo.find({ relations: { folders: true } });
-    const match = libs.find((l) => (l.folders ?? []).some((f) => norm.startsWith(normalizePath(f.path))));
-    if (!match) throw new BadRequestException('Folder does not belong to any library');
-    const job = await this.scanner.enqueueLibraryScan(match.id, false);
-    return { ok: true, jobId: job.id };
+
+    let matchLib: Library | null = null;
+    let bestRoot = '';
+    let bestLen = -1;
+    for (const l of libs) {
+      const candidateRoot = findBestMatchingRoot(
+        norm,
+        (l.folders ?? []).map((f) => f.path).filter(Boolean),
+      );
+      if (!candidateRoot) continue;
+      const len = normalizePathForCompare(candidateRoot).length;
+      if (len > bestLen) {
+        bestLen = len;
+        bestRoot = candidateRoot;
+        matchLib = l;
+      }
+    }
+
+    if (!matchLib) throw new BadRequestException('Folder does not belong to any library');
+    return this.scanner.enqueueFolderScan(
+      matchLib.id,
+      norm,
+      bestRoot,
+      Boolean(body.abortOnNoSeriesMatch),
+    );
   }
 
   @Post('refresh-metadata')

@@ -8,6 +8,8 @@ import {HttpClient} from "@angular/common/http";
 import {CoverImageOption} from "./cover-chooser-config-factory.service";
 import {translate} from "@jsverse/transloco";
 import {ExternalCoverImageType, ExternalCoverResponse} from "../_models/kavitaplus/external-cover-response";
+import {EVENTS, MessageHubService} from './message-hub.service';
+import {CoverUpdateEvent} from '../_models/events/cover-update-event';
 
 @Injectable({
   providedIn: 'root'
@@ -21,6 +23,7 @@ export class ImageService {
   private readonly baseUrl = environment.apiUrl;
   private readonly userCoverStorageKey = 'comiread-user-cover-versions';
   private readonly defaultAvatarVersion = 2;
+  private readonly coverVersions = signal<Record<string, number>>({});
   private readonly userCoverVersions = signal<Record<number, number>>(this.loadUserCoverVersions());
   apiKey = this.accountService.currentUserImageAuthKey;
   encodedKey = computed(() => encodeURIComponent(this.apiKey() ?? ''));
@@ -31,6 +34,12 @@ export class ImageService {
   public noPersonImage = 'assets/images/error-person-missing.dark.min.png';
 
   constructor() {
+    inject(MessageHubService).messages$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(message => {
+      if (message.event !== EVENTS.CoverUpdate) return;
+      const event = message.payload as CoverUpdateEvent;
+      const key = `${event.entityType}:${event.id}`;
+      this.coverVersions.update(versions => ({...versions, [key]: Math.max(Date.now(), (versions[key] ?? 0) + 1)}));
+    });
     this.themeService.currentTheme$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(theme => {
       if (this.themeService.isDarkTheme()) {
         this.placeholderImage = 'assets/images/image-placeholder.dark-min.png';
@@ -98,6 +107,24 @@ export class ImageService {
 
   getSeriesCoverImage(seriesId: number) {
     return `${this.baseUrl}image/series-cover?seriesId=${seriesId}&apiKey=${this.encodedKey()}`;
+  }
+
+  getSeriesCardCover(seriesId: number, coverImage?: string | null): string {
+    return coverImage === null ? this.errorImage : this.getSeriesCoverImage(seriesId) + '&width=320';
+  }
+
+  versionedCoverUrl(url: string): string {
+    if (!url.startsWith(this.baseUrl + 'image/')) return url;
+    const type = this.getEntityTypeFromUrl(url);
+    if (!type) return url;
+    const params = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+    const version = this.coverVersions()[`${type}:${params.get(type + 'Id')}`];
+    return version ? `${url}&coverVersion=${version}` : url;
+  }
+
+  seriesCardSrcset(url: string): string | null {
+    if (!url.startsWith(this.baseUrl + 'image/series-cover?') || !/[&]width=320(?:&|$)/.test(url)) return null;
+    return `${url.replace(/&width=320(?=&|$)/, '&width=160')} 160w, ${url} 320w`;
   }
 
   getCollectionCoverImage(collectionTagId: number) {

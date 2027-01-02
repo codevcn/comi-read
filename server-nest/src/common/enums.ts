@@ -300,6 +300,10 @@ export enum ServerSettingKey {
   TaskCompositeCovers = 46,
   DefaultKoboOptimizations = 47,
   AllowPublicRegistration = 48,
+  LandingCarouselSeriesIds = 49,
+  LandingShelfSeriesIds = 50,
+  LandingShelfConfig = 51,
+  LandingHeroSeriesIds = 52,
 }
 
 export enum FileTypeGroup {

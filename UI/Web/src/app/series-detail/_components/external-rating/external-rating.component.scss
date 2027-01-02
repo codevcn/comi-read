@@ -16,11 +16,40 @@
 }
 
 .md-popover {
-  width: 13.375rem;
+  min-width: 15.5rem;
+  max-width: 18.5rem;
+  width: auto;
+  z-index: 1080;
+
+  > .popover-header {
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.35;
+    padding: 0.6rem 0.85rem;
+    white-space: normal;
+  }
 
   > .popover-body {
-    padding-top: 0.625rem;
+    padding: 0.7rem 0.85rem;
   }
+}
+
+.rating-badge {
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+
+.rating-popover-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.rating-popover-value {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--popover-body-text-color);
 }
 
 .lg-popover {

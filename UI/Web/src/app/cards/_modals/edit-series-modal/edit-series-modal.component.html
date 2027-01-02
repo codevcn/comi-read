@@ -513,20 +513,20 @@
        </div>
 
        <div class="row">
-         <div class="col-lg-6 col-md-12 pe-2">
+         <div class="col-lg-6 col-md-12 pe-2 min-w-0">
            <div class="mb-3">
              <app-setting-item [title]="t('folder-path-title')" [subtitle]="t('folder-path-tooltip')" [toggleOnViewClick]="false" [showEdit]="false">
                <ng-template #view>
-                 {{series().folderPath | defaultValue}}
+                 <span class="info-path">{{series().folderPath | defaultValue}}</span>
                </ng-template>
              </app-setting-item>
            </div>
          </div>
-         <div class="col-lg-6 col-md-12 pe-2">
+         <div class="col-lg-6 col-md-12 pe-2 min-w-0">
            <div class="mb-3">
              <app-setting-item [title]="t('lowest-folder-path-title')" [subtitle]="t('lowest-folder-path-tooltip')" [toggleOnViewClick]="false" [showEdit]="false">
                <ng-template #view>
-                 {{series().lowestFolderPath | defaultValue}}
+                 <span class="info-path">{{series().lowestFolderPath | defaultValue}}</span>
                </ng-template>
              </app-setting-item>
            </div>

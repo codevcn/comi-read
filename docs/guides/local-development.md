@@ -80,7 +80,11 @@ Included Jest suites (`server-nest/test/`):
 - `unit/core.spec.ts`
 - `contract/manifest-audit.spec.ts` (checks routes against `contracts/upstream/parity-manifest.json`)
 - `e2e/comi-read.e2e.spec.ts`
+- `e2e/community-libraries.e2e.spec.ts`
 - `e2e/ingest.e2e.spec.ts`
+- `e2e/landing-carousel.e2e.spec.ts`
+- `e2e/library-series.e2e.spec.ts`
 - `e2e/rbac-registration-upload.e2e.spec.ts`
+- `e2e/scanner-consistency.e2e.spec.ts`
 
 For C++ core tests alone, run `ctest --preset ucrt64-release --output-on-failure` inside `client-desktop/`.

@@ -20,14 +20,22 @@
 
 
   <div #scroller tabindex="0" [style.outline]="'none'" infinite-scroll [infiniteScrollDistance]="1" [infiniteScrollThrottle]="50">
-    @for(item of webtoonImages(); let index = $index; track item.src) {
-      <img #img src="{{item.src}}"
+    @for(item of webtoonImages(); track item.src) {
+      @let size = placeholderSize(item.page);
+      @if (isImageResident(item.page)) {
+      <img #img [attr.fetchpriority]="item.page === pageNum() ? 'high' : 'low'" [src]="item.src"
            [style.filter]="darknessStyle()"
-           [style.width]="widthOverride()"
-           [style.aspect-ratio]="pageAspectRatio(item.page)"
-           [attr.width]="pageNaturalWidth(item.page)"
+           [style.width]="widthOverride() || null"
+           [style.--page-width]="size ? size.width + 'px' : null"
+           [style.--page-ratio]="size ? size.width / size.height : null"
+           [attr.width]="size?.width"
+           [attr.height]="size?.height"
            [class.active]="pageNum() === item.page && showDebugOutline()"
-           [class.full-width]="areImagesWiderThanWindow"
+           [class.has-page-size]="!!size"
+           [class.has-width-override]="!!widthOverride()"
+           [class.fit-height]="!widthOverride() && fittingOption() === FITTING_OPTION.HEIGHT"
+           [class.fit-width]="!widthOverride() && fittingOption() === FITTING_OPTION.WIDTH"
+           [class.fit-original]="!widthOverride() && fittingOption() === FITTING_OPTION.ORIGINAL"
            class="d-block mx-auto"
            rel="nofollow"
            alt="image {{item.page}}"
@@ -37,6 +45,18 @@
            [attr.page]="item.page"
            ondragstart="return false;"
            onselectstart="return false;">
+      } @else if (size) {
+        <div class="webtoon-placeholder d-block mx-auto"
+             [style.--page-width]="size.width + 'px'"
+             [style.--page-ratio]="size.width / size.height"
+             [style.width]="widthOverride() || null"
+             [class.fit-height]="!widthOverride() && fittingOption() === FITTING_OPTION.HEIGHT"
+             [class.fit-width]="!widthOverride() && fittingOption() === FITTING_OPTION.WIDTH"
+             [class.fit-original]="!widthOverride() && fittingOption() === FITTING_OPTION.ORIGINAL"
+             id="page-{{item.page}}"
+             [attr.page]="item.page"
+             aria-hidden="true"></div>
+      }
     }
   </div>
 

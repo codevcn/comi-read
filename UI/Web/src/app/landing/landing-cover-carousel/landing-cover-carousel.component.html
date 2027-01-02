@@ -1,0 +1,35 @@
+@if (displayCards().length > 0) {
+  <section id="featured" class="cr-cc-section" *transloco="let t; prefix: 'landing-page'">
+    <div class="cr-cc-head">
+      <h2 class="cr-cc-title">{{t('carousel.heading')}}</h2>
+      <p class="cr-cc-sub">{{t('carousel.subtitle')}}</p>
+    </div>
+
+    <div #carouselTrack
+         class="cr-cc-track"
+         role="region"
+         [attr.aria-label]="t('carousel.aria-label')">
+      @for (card of displayCards(); track card.uid) {
+        <a class="cr-cc-card"
+           [routerLink]="['/library', card.libraryId, 'series', card.seriesId]"
+           [attr.aria-label]="card.name + ' (' + card.formatLabel + ')'"
+           [title]="card.name"
+           draggable="false"
+           (click)="onCardClick($event)">
+          @if (coversRequested()) {
+            <img [src]="card.coverUrl"
+                 [alt]="card.name"
+                 class="cr-cc-img"
+                 loading="lazy"
+                 decoding="async"
+                 draggable="false" />
+          }
+          <span class="cr-cc-scrim" aria-hidden="true"></span>
+          <span class="cr-cc-overlay">
+            <span class="cr-cc-badge">{{card.name}}</span>
+          </span>
+        </a>
+      }
+    </div>
+  </section>
+}

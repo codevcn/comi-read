@@ -4,16 +4,16 @@
       <h4 title>
         {{title}}
       </h4>
-      @if (pagination) {
+      @if (pages.pagination(); as pagination) {
         <h5 subtitle>{{t('series-count', {num: pagination.totalItems | number})}}</h5>
       }
     </app-side-nav-companion-bar>
     @if (filter) {
       <app-card-detail-layout
-                              [isLoading]="loadingSeries"
-                              [items]="series"
+                              [isLoading]="pages.initialLoading()"
+                              [items]="series()" [pagination]="pages.pagination()" [moreState]="pages.moreState()" (loadMore)="pages.loadNext()"
                               [filterOpen]="filterOpen"
-                              [jumpBarKeys]="jumpbarKeys"
+                              [jumpBarKeys]="jumpbarKeys()"
                               [trackByIdentity]="trackByIdentity"
                               [filterSettings]="filterSettings"
                               (applyFilter)="updateFilter($event)"
@@ -25,7 +25,7 @@
 
         <ng-template #cardItem let-item let-position="idx">
           <app-series-card [series]="item" (reload)="loadPage()" (dataChanged)="updateSeries($event)"
-                           [index]="position" [maxIndex]="series.length" [allowSelection]="true" />
+                           [index]="position" [maxIndex]="series().length" [allowSelection]="true" />
         </ng-template>
       </app-card-detail-layout>
     }

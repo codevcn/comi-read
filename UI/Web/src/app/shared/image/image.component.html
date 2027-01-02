@@ -8,6 +8,8 @@
      aria-hidden="true"
      loading="lazy"
      decoding="async"
+     [attr.sizes]="srcset() ? '10rem' : null"
+     [attr.srcset]="srcset()"
      [attr.src]="src() || null"
      (load)="onLoad()"
      (error)="onError()">

@@ -86,7 +86,7 @@ export class SingleRendererComponent implements OnInit, ImageRenderer {
   });
 
   protected readonly imageContainerHeight = computed(() =>
-    this.readerSettings().fitting === FITTING_OPTION.HEIGHT ? 'calc(100dvh)' : '');
+    !this.widthOverride() && this.readerSettings().fitting === FITTING_OPTION.HEIGHT ? 'calc(100dvh)' : '');
 
   protected readonly imageFitClass = computed(() => {
     if (

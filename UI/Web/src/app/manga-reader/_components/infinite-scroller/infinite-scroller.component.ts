@@ -22,7 +22,7 @@ import {
 import {BehaviorSubject, fromEvent, Observable, ReplaySubject, tap} from 'rxjs';
 import {debounceTime} from 'rxjs/operators';
 import {ReaderService} from '../../../_services/reader.service';
-import {PAGING_DIRECTION} from '../../_models/reader-enums';
+import {FITTING_OPTION, PAGING_DIRECTION} from '../../_models/reader-enums';
 import {WebtoonImage} from '../../_models/webtoon-image';
 import {MangaReaderService} from '../../_service/manga-reader.service';
 import {takeUntilDestroyed, toSignal} from "@angular/core/rxjs-interop";
@@ -53,6 +53,7 @@ const MAX_FAILED_IMG_RETRIES = 3;
  * How long to wait for an image load/error event before treating it as a failure
  */
 const IMAGE_RETRY_TIMEOUT_MS = 10_000;
+const RETAIN_LOADED_PAGES = 8;
 /**
  * How far the page we jumped to can drift, as a fraction of the viewport height, before it counts as the user scrolling.
  * Images loading shifts the layout, measured at up to 62px on a 945px viewport
@@ -140,6 +141,8 @@ export class InfiniteScrollerComponent implements OnInit {
    * Stores and emits all the src urls
    */
   webtoonImages = signal<WebtoonImage[]>([]);
+  private readonly residentPages = signal<ReadonlySet<number>>(new Set());
+  private readonly measuredSizes = new Map<number, {width: number; height: number}>();
   /** Urls that need to be retried for download **/
   retryImages = new Queue<{page: number, src: string, chapterId: number, retryCount: number}>();
   isProcessingRetries = false;
@@ -211,6 +214,9 @@ export class InfiniteScrollerComponent implements OnInit {
 
   readerSettings!: Signal<ReaderSetting>;
   widthOverride!: Signal<string>;
+  fittingOption!: Signal<FITTING_OPTION>;
+  protected readonly FITTING_OPTION = FITTING_OPTION;
+  private destroyed = false;
 
   darknessStyle = computed(() => {
     return 'brightness(' + this.readerSettings().darkness + '%)';
@@ -288,7 +294,10 @@ export class InfiniteScrollerComponent implements OnInit {
 
     afterNextRender(() => this.scrollContainer().nativeElement.focus());
 
-    this.destroyRef.onDestroy(() => this.intersectionObserver.disconnect());
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.intersectionObserver.disconnect();
+    });
   }
 
   /**
@@ -348,27 +357,38 @@ export class InfiniteScrollerComponent implements OnInit {
       }
       return (value <= 0) ? '' : value + '%';
     });
+    this.fittingOption = computed(() => this.readerSettings().fitting);
 
-    // perform jump so the page stays in view. Only width changes should trigger this, not page changes
+    let hasHandledInitialSizing = false;
+    // Perform jump so the page stays in view whenever width override or fitting option changes
     effect(() => {
       const width = this.widthOverride();
+      this.fittingOption();
       const pageNum = untracked(this.pageNum);
       this.currentPageElem = this.document.querySelector('img#page-' + pageNum);
-      if(!this.currentPageElem)
+      if (!this.currentPageElem)
         return;
 
-      const images = Array.from(document.querySelectorAll('img[id^="page-"]')) as HTMLImageElement[];
+      const images = Array.from(this.document.querySelectorAll('img[id^="page-"]')) as HTMLImageElement[];
       images.forEach((img) => {
-        this.renderer.setStyle(img, "width", width);
-
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          const height = Math.round(img.getBoundingClientRect().width * img.naturalHeight / img.naturalWidth);
-          this.renderer.setAttribute(img, 'height', height + '');
+        if (width) {
+          this.renderer.setStyle(img, 'width', width);
+        } else {
+          this.renderer.removeStyle(img, 'width');
         }
       });
 
-      this.prevScrollPosition = this.currentPageElem.getBoundingClientRect().top;
-      this.currentPageElem.scrollIntoView();
+      if (!hasHandledInitialSizing) {
+        hasHandledInitialSizing = true;
+        return;
+      }
+
+      const targetElem = this.currentPageElem;
+      requestAnimationFrame(() => {
+        if (this.destroyed || !targetElem.isConnected) return;
+        targetElem.scrollIntoView();
+        this.prevScrollPosition = this.getVerticalOffset();
+      });
     }, {injector: this.injector});
 
     const goToPage = this.goToPage();
@@ -473,18 +493,17 @@ export class InfiniteScrollerComponent implements OnInit {
 
     if (!this.isScrolling()) {
 
-      const closestImages = Array.from(document.querySelectorAll('img[id^="page-"]')) as HTMLImageElement[];
-      const img = this.findClosestVisibleImage(closestImages);
+      const page = this.findClosestPage();
 
-      if (img != null) {
-        this.setPageNum(parseInt(img.getAttribute('page') || this.pageNum() + '', 10));
+      if (page != null) {
+        this.setPageNum(Number(page.getAttribute('page')));
       }
     }
   }
 
   getTotalHeight() {
     let totalHeight = 0;
-    document.querySelectorAll('img[id^="page-"]').forEach(img => totalHeight += img.getBoundingClientRect().height);
+    for (const page of this.scrollContainer().nativeElement.children) totalHeight += page.getBoundingClientRect().height;
     return Math.round(totalHeight);
   }
 
@@ -562,30 +581,21 @@ export class InfiniteScrollerComponent implements OnInit {
     return rect.height > 0 && rect.bottom <= innerHeight + 1;
   }
 
-  /**
-   * Find the closest visible image within the viewport.
-   * @param images An array of HTML Image Elements
-   * @returns Closest visible image or null if none are visible
-   */
-  findClosestVisibleImage(images: HTMLImageElement[]): HTMLImageElement | null {
-    let closestImage: HTMLImageElement | null = null;
-    let closestDistanceToTop = Number.MAX_VALUE; // Initialize to a high value.
-
-    for (const image of images) {
-      // Get the bounding rectangle of the image.
-      const rect = image.getBoundingClientRect();
-
-      // Calculate the distance of the current image to the top of the viewport.
-      const distanceToTop = Math.abs(rect.top);
-
-      // Check if the image is visible within the viewport.
-      if (distanceToTop < closestDistanceToTop) {
-        closestDistanceToTop = distanceToTop;
-        closestImage = image;
-      }
+  private findClosestPage(): Element | null {
+    const pages = this.scrollContainer().nativeElement.children;
+    let left = 0;
+    let right = pages.length;
+    // The images and the placeholders occupy the same ordered positions.
+    while (left < right) {
+      const middle = Math.floor((left + right) / 2);
+      if (pages[middle].getBoundingClientRect().top < 0) left = middle + 1;
+      else right = middle;
     }
-
-    return closestImage;
+    const above = pages[left - 1];
+    const below = pages[left];
+    if (!above) return below ?? null;
+    if (!below) return above;
+    return -above.getBoundingClientRect().top <= below.getBoundingClientRect().top ? above : below;
   }
 
 
@@ -599,16 +609,13 @@ export class InfiniteScrollerComponent implements OnInit {
     this.recalculateImageWidth();
     this.imagesLoaded.set(new Set());
     this.pendingPages.set(new Set());
+    this.residentPages.set(new Set());
+    this.measuredSizes.clear();
+    this.intersectionObserver.disconnect();
     this.scrollToCurrentPageWhenSettled = false;
     this.webtoonImages.set([]);
     this.retryImages = new Queue<{page: number, src: string, chapterId: number, retryCount: number}>();
-    const [startingIndex, endingIndex] = this.calculatePrefetchIndices();
-
-
-    this.debugLog('[INIT] Prefetching pages ' + startingIndex + ' to ' + endingIndex + '. Current page: ', this.pageNum());
-    for(let i = startingIndex; i <= endingIndex; i++) {
-      this.loadWebtoonImage(i);
-    }
+    this.prefetchWebtoonImages();
 
     if (this.jumpPending) {
       afterNextRender(() => this.jumpToCurrentPage(), {injector: this.injector});
@@ -624,7 +631,7 @@ export class InfiniteScrollerComponent implements OnInit {
     const pageElem = this.document.querySelector('img#page-' + pageNum);
     if (!pageElem) return;
 
-    const hasUnknownHeight = this.webtoonImages().some(img => img.page <= pageNum && this.pageDimension(img.page) === null);
+    const hasUnknownHeight = this.webtoonImages().some(img => img.page <= pageNum && this.placeholderSize(img.page) === null);
     if (hasUnknownHeight) {
       this.scrollToCurrentPageWhenSettled = true;
       return;
@@ -655,15 +662,24 @@ export class InfiniteScrollerComponent implements OnInit {
    * @param img The image that loaded
    */
   onImageLoad(img: HTMLImageElement) {
+    if (!img.isConnected) return;
     const imagePage = this.readerService.imageUrlToPageNum(img.src);
     this.debugLog('[Image Load] Image loaded: ', imagePage);
 
-    if (img.width < this.webtoonImageWidth()) {
-      this.webtoonImageWidth.set(img.width);
+    if (img.naturalWidth > 0 && img.naturalWidth < this.webtoonImageWidth()) {
+      this.webtoonImageWidth.set(img.naturalWidth);
     }
 
-    this.renderer.setAttribute(img, 'width', this.mangaReaderService.maxWidth() + '');
-    this.renderer.setAttribute(img, 'height', img.height + '');
+    const dim = this.pageDimension(imagePage);
+    const natWidth = dim?.width ?? img.naturalWidth;
+    const natHeight = dim?.height ?? img.naturalHeight;
+    if (natWidth > 0) {
+      this.renderer.setAttribute(img, 'width', natWidth + '');
+    }
+    if (natHeight > 0) {
+      this.renderer.setAttribute(img, 'height', natHeight + '');
+    }
+    if (natWidth > 0 && natHeight > 0) this.measuredSizes.set(imagePage, {width: natWidth, height: natHeight});
 
     this.attachIntersectionObserverElem(img);
 
@@ -701,6 +717,7 @@ export class InfiniteScrollerComponent implements OnInit {
   }
 
   onImageLoadError(img: HTMLImageElement) {
+    if (!img.isConnected) return;
     const imagePage = this.readerService.imageUrlToPageNum(img.src);
     const chapterId = this.readerService.imageUrlToChapterId(img.src);
     this.debugLog('[Image Error] Failed to load page: ', imagePage);
@@ -742,6 +759,7 @@ export class InfiniteScrollerComponent implements OnInit {
         pageElem.src = urlWithoutRetry + '&retry=' + item.retryCount;
 
         const success = await this.waitForLoadOrError(pageElem);
+        if (!pageElem.isConnected) continue;
 
         if (success) {
           this.debugLog('Resolved a failed load for page: ', item.page);
@@ -782,15 +800,14 @@ export class InfiniteScrollerComponent implements OnInit {
 
 
   handleIntersection(entries: IntersectionObserverEntry[]) {
-    if (!this.allImagesLoaded() || this.isScrolling()) {
-      this.debugLog('[Intersection] Images are not loaded (or performing scrolling action), skipping any scroll calculations');
+    if (!this.allImagesLoaded() || this.isScrolling() || this.jumpPending) {
       return;
     }
 
     entries.forEach(entry => {
       const imagePage = parseInt(entry.target.attributes.getNamedItem('page')?.value + '', 10);
       this.debugLog('[Intersection] Page ' + imagePage + ' is visible: ', entry.isIntersecting);
-      if (entry.isIntersecting) {
+      if (entry.isIntersecting && entry.target.isConnected) {
         this.debugLog('[Intersection] ! Page ' + imagePage + ' just entered screen');
         this.prefetchWebtoonImages(imagePage);
       }
@@ -860,31 +877,12 @@ export class InfiniteScrollerComponent implements OnInit {
     return dimensions;
   }
 
-  pageNaturalWidth(page: number): number | null {
-    return this.pageDimension(page)?.width ?? null;
+  protected isImageResident(page: number) {
+    return this.residentPages().has(page);
   }
 
-  /**
-   * We will reserve image dimensions before they're loaded to ensure all scroll & offset calculations are correct
-   */
-  pageAspectRatio(page: number): string | null {
-    const dimensions = this.pageDimension(page);
-    return dimensions ? `${dimensions.width} / ${dimensions.height}` : null;
-  }
-
-  loadWebtoonImage(page: number) {
-    if (this.imagesLoaded().has(page)) {
-      this.debugLog('\t[PREFETCH] Skipping prefetch of ', page);
-      return;
-    }
-
-    this.debugLog('\t[PREFETCH] Prefetching ', page);
-
-    this.webtoonImages.update(images =>
-      [...images, {src: this.urlProvider()(page), page}].sort((a, b) => a.page - b.page)
-    );
-    this.pendingPages.update(pending => new Set(pending).add(page));
-    this.imagesLoaded.update(loaded => new Set(loaded).add(page));
+  protected placeholderSize(page: number) {
+    return this.measuredSizes.get(page) ?? this.pageDimension(page);
   }
 
   attachIntersectionObserverElem(elem: HTMLImageElement) {
@@ -925,12 +923,40 @@ export class InfiniteScrollerComponent implements OnInit {
     }
 
     const [startingIndex, endingIndex] = this.calculatePrefetchIndices(pageNum);
-    if (startingIndex === 0 && endingIndex === 0) { return; }
-
-    this.debugLog('\t[PREFETCH] prefetching pages: ' + startingIndex + ' to ' + endingIndex);
-    for(let i = startingIndex; i <= endingIndex; i++) {
-      this.loadWebtoonImage(i);
+    const known = this.imagesLoaded();
+    const additions: WebtoonImage[] = [];
+    for (let page = startingIndex; page <= endingIndex; page++) {
+      if (page >= 0 && !known.has(page)) additions.push({src: this.urlProvider()(page), page});
     }
+    if (additions.length) {
+      this.webtoonImages.update(images => [...images, ...additions].sort((a, b) => a.page - b.page));
+      this.imagesLoaded.set(new Set([...known, ...additions.map(item => item.page)]));
+    }
+
+    const previous = this.residentPages();
+    const current = this.pageNum();
+    const radius = Math.max(RETAIN_LOADED_PAGES, this.bufferPages());
+    const resident = new Set<number>();
+    for (let page = current - radius; page <= current + radius; page++) {
+      if (this.imagesLoaded().has(page)) resident.add(page);
+    }
+    for (const page of previous) {
+      if (resident.has(page)) continue;
+      if (!this.placeholderSize(page)) {
+        // Keep an unmeasured image mounted until its natural size is available.
+        resident.add(page);
+        continue;
+      }
+      const image = this.document.getElementById('page-' + page);
+      if (image) this.intersectionObserver.unobserve(image);
+    }
+    if (previous.size === resident.size && [...resident].every(page => previous.has(page))) return;
+    const pending = new Set([...this.pendingPages()].filter(page => resident.has(page)));
+    for (const page of resident) {
+      if (!previous.has(page)) pending.add(page);
+    }
+    this.pendingPages.set(pending);
+    this.residentPages.set(resident);
   }
 
   debugLog(message: string, extraData?: any) {

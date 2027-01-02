@@ -77,7 +77,7 @@ export class CarouselReelComponent<T> {
    * Track by identity. By default, this has an implementation based on title, item's name, pagesRead, and index
    */
   trackByIdentity = input<(index: number, item: T) => string>((index: number, item: any) => {
-    return `${this.title()}_${item.id}_${item?.name}_${item?.pagesRead}_${index}`;
+    return `${item.id ?? index}_${index}`;
   });
   /**
    * Actionables to render to the left of the title
@@ -96,6 +96,8 @@ export class CarouselReelComponent<T> {
 
   currentPage = signal<number>(1);
   pageSize = input(20);
+  windowed = input(false);
+  private readonly visibleWindow = signal({first: 0, last: 11});
   nextPageLoader = input<NextPageLoader<T> | null>(null);
 
   paginationEnabled = computed(() => this.nextPageLoader() != null);
@@ -169,6 +171,7 @@ export class CarouselReelComponent<T> {
   }
 
   syncEdges(s: Swiper | undefined = this.swiper()) {
+    this.syncSlideWindow();
     this.isBeginning.set(s?.isBeginning ?? true);
     this.isEnd.set(s?.isEnd ?? false);
 
@@ -176,6 +179,20 @@ export class CarouselReelComponent<T> {
     if (!this.isBeginning() && this.isEnd() && s?.initialized) {
       this.tryLoadNextPage();
     }
+  }
+
+  protected syncSlideWindow(): void {
+    const swiper = this.swiper();
+    if (!this.windowed() || !swiper?.initialized || swiper.destroyed) return;
+    const first = Math.max(0, swiper.activeIndex - 2);
+    const last = swiper.activeIndex + Math.ceil(swiper.slidesPerViewDynamic()) + 2;
+    const current = this.visibleWindow();
+    if (current.first !== first || current.last !== last) this.visibleWindow.set({first, last});
+  }
+
+  protected renderSlide(index: number): boolean {
+    const {first, last} = this.visibleWindow();
+    return !this.windowed() || (index >= first && index <= last);
   }
 
   private tryLoadNextPage() {

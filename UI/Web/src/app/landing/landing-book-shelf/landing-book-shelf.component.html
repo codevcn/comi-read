@@ -1,0 +1,75 @@
+@if (items().length > 0) {
+  @let current = activeItem();
+  <section id="shelf"
+           class="cr-shelf-section"
+           *transloco="let t; prefix: 'landing-page.shelf'"
+           [attr.aria-label]="t('aria-label')">
+    <div class="cr-shelf-head">
+      <h2 class="cr-shelf-title">{{t('heading')}}</h2>
+      <p class="cr-shelf-sub">{{t('subtitle')}}</p>
+    </div>
+
+    <!-- Borderless full-bleed 3D stage blending directly into the landing page background -->
+    <div class="cr-shelf-stage-wrap">
+      @if (showSpinner()) {
+        <div class="cr-shelf-loading" role="status" aria-live="polite">
+          <span class="cr-shelf-spinner" aria-hidden="true"></span>
+          <span class="visually-hidden">{{t('loading')}}</span>
+        </div>
+      }
+
+      <div #shelfStage
+           class="cr-shelf-stage"
+           [class.is-ready]="webglReady()"
+           [class.is-hidden]="webglFailed()"></div>
+
+      @if (webglFailed()) {
+        <div class="cr-shelf-fallback" role="list" [attr.aria-label]="t('aria-label')">
+          @for (item of items(); track item.seriesId; let idx = $index) {
+            <button type="button"
+                    role="listitem"
+                    class="cr-fb-spine"
+                    [class.is-active]="activeIndex() === idx"
+                    [style.--spine-bg]="item.primaryColor"
+                    [attr.aria-pressed]="activeIndex() === idx"
+                    (click)="selectFallbackBook(idx)">
+              <span class="cr-fb-title">{{item.name}}</span>
+              @if (item.author) {
+                <span class="cr-fb-author">{{item.author}}</span>
+              }
+            </button>
+          }
+        </div>
+      }
+    </div>
+
+    @if (current) {
+      <div class="cr-shelf-dock">
+        <div class="cr-shelf-info">
+          <div class="cr-shelf-info-top">
+            <span class="cr-shelf-format">{{current.formatLabel}}</span>
+            @for (genre of current.genres.slice(0, 3); track genre) {
+              <span class="cr-shelf-genre">{{genre}}</span>
+            }
+            @if (current.pages > 0) {
+              <span class="cr-shelf-pages">{{formatPages(current.pages)}} {{t('pages-unit')}}</span>
+            }
+          </div>
+          <h3 class="cr-shelf-book-title" [title]="current.name">{{current.name}}</h3>
+          <p class="cr-shelf-book-author">
+            {{current.author || t('unknown-author')}}
+          </p>
+          @if (mode() === 'inspect' && current.summary) {
+            <p class="cr-shelf-book-summary">{{current.summary}}</p>
+          }
+        </div>
+
+        <a class="cr-shelf-btn-open"
+           [routerLink]="['/library', current.libraryId, 'series', current.seriesId]">
+          <span>{{t('open-series')}}</span>
+          <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+        </a>
+      </div>
+    }
+  </section>
+}

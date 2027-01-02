@@ -4,21 +4,23 @@ import { InjectRepository } from '@nestjs/typeorm';
 import chokidar, { FSWatcher } from 'chokidar';
 import { Repository } from 'typeorm';
 import { FolderWatchMethod, FolderWatchMode, ServerSettingKey } from '../../common/enums';
-import { normalizePath } from '../../common/path-safety';
+import { findBestMatchingRoot, normalizePath, normalizePathForCompare } from '../../common/path-safety';
 import { Library, ServerSetting } from '../../infrastructure/database/entities';
-import { JobQueueService } from '../../infrastructure/queue/job-queue.service';
-import { TaskSchedulerConstants } from '../../common/constants';
 import { ScannerService } from './scanner.service';
 
 const WATCHER_QUIET_MS = 30_000;
 const WATCHER_CAP_MS = 10 * 60_000;
+const MAX_WATCHER_SCOPED_FOLDERS = 20;
 
 interface LibraryWatcherState {
   libraryId: number;
+  roots: string[];
   watcher: FSWatcher;
   method: FolderWatchMethod;
   firstChangeMs?: number;
   debounceTimer?: NodeJS.Timeout;
+  pendingFolders: Set<string>;
+  forceFullScan: boolean;
 }
 
 @Injectable()
@@ -31,7 +33,6 @@ export class FolderWatchService implements OnApplicationBootstrap, OnModuleDestr
     @InjectRepository(Library) private readonly libraryRepo: Repository<Library>,
     @InjectRepository(ServerSetting) private readonly settingRepo: Repository<ServerSetting>,
     private readonly scanner: ScannerService,
-    private readonly jobQueue: JobQueueService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -92,7 +93,7 @@ export class FolderWatchService implements OnApplicationBootstrap, OnModuleDestr
 
   async startOrRestartWatcher(lib: Library): Promise<void> {
     await this.stopLibraryWatcher(lib.id);
-    const roots = (lib.folders ?? []).map((f) => f.path).filter(Boolean);
+    const roots = (lib.folders ?? []).map((f) => normalizePath(f.path)).filter(Boolean);
     if (roots.length === 0) return;
 
     const usePolling = lib.folderWatchMode === FolderWatchMode.Polling;
@@ -108,12 +109,21 @@ export class FolderWatchService implements OnApplicationBootstrap, OnModuleDestr
         awaitWriteFinish: { stabilityThreshold: 2_000, pollInterval: 250 },
       });
 
-      const state: LibraryWatcherState = { libraryId: lib.id, watcher, method };
-      const onChange = (filePath: string) => this.scheduleDebouncedScan(state, filePath);
+      const state: LibraryWatcherState = {
+        libraryId: lib.id,
+        roots,
+        watcher,
+        method,
+        pendingFolders: new Set<string>(),
+        forceFullScan: false,
+      };
+      const onFileChange = (filePath: string) => this.scheduleDebouncedScan(state, filePath, false);
+      const onDirRemoved = (dirPath: string) => this.scheduleDebouncedScan(state, dirPath, true);
 
-      watcher.on('add', onChange);
-      watcher.on('change', onChange);
-      watcher.on('unlink', onChange);
+      watcher.on('add', onFileChange);
+      watcher.on('change', onFileChange);
+      watcher.on('unlink', onFileChange);
+      watcher.on('unlinkDir', onDirRemoved);
       watcher.on('error', (err) => {
         this.logger.warn(`Watcher error on library ${lib.id}: ${(err as Error).message}`);
         if (!usePolling && lib.folderWatchMode === FolderWatchMode.Automatic) {
@@ -143,22 +153,44 @@ export class FolderWatchService implements OnApplicationBootstrap, OnModuleDestr
     await this.startOrRestartWatcher(lib);
   }
 
-  private scheduleDebouncedScan(state: LibraryWatcherState, _changedPath: string): void {
+  private scheduleDebouncedScan(state: LibraryWatcherState, changedPath: string, isDirEvent: boolean): void {
     const now = Date.now();
     if (!state.firstChangeMs) state.firstChangeMs = now;
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
+
+    const normChanged = normalizePath(changedPath);
+    const targetDir = isDirEvent ? normalizePath(path.dirname(normChanged)) : normalizePath(path.dirname(normChanged));
+    const ownerRoot = findBestMatchingRoot(targetDir, state.roots);
+
+    if (
+      !ownerRoot ||
+      normalizePathForCompare(targetDir) === normalizePathForCompare(ownerRoot) ||
+      (isDirEvent && normalizePathForCompare(normChanged) === normalizePathForCompare(ownerRoot))
+    ) {
+      state.forceFullScan = true;
+    } else if (!state.forceFullScan) {
+      state.pendingFolders.add(targetDir);
+      if (state.pendingFolders.size > MAX_WATCHER_SCOPED_FOLDERS) {
+        state.forceFullScan = true;
+        state.pendingFolders.clear();
+      }
+    }
 
     const remainingCap = Math.max(0, state.firstChangeMs + WATCHER_CAP_MS - now);
     const delay = Math.min(WATCHER_QUIET_MS, remainingCap);
 
     state.debounceTimer = setTimeout(() => {
+      const useFull = state.forceFullScan || state.pendingFolders.size === 0;
+      const scopedFolders = useFull ? undefined : [...state.pendingFolders];
       state.firstChangeMs = undefined;
       state.debounceTimer = undefined;
-      void this.jobQueue.enqueue(
-        'scanner.scan-library',
-        { libraryId: state.libraryId, force: false },
-        { queue: TaskSchedulerConstants.ScanQueue, dedupKey: `scan:library:${state.libraryId}` },
-      );
+      state.forceFullScan = false;
+      state.pendingFolders.clear();
+
+      void this.scanner.enqueueLibraryScan(state.libraryId, {
+        force: false,
+        scopedFolders,
+      });
     }, delay);
     state.debounceTimer.unref();
   }

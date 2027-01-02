@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  computed,
   DestroyRef,
   EventEmitter,
   inject,
@@ -32,11 +33,10 @@ import {SeriesService} from "../../../_services/series.service";
 import {EVENTS, Message, MessageHubService} from "../../../_services/message-hub.service";
 import {FilterUtilitiesService} from "../../../shared/_services/filter-utilities.service";
 import {BulkSelectionService} from "../../../cards/bulk-selection.service";
-import {Pagination} from "../../../_models/pagination";
+import {SeriesPages} from "../../../_services/series-pages";
 import {FilterEvent, SeriesSortField} from "../../../_models/metadata/series-filter";
 import {JumpbarService} from "../../../_services/jumpbar.service";
 import {Series} from "../../../_models/series";
-import {JumpKey} from "../../../_models/jumpbar/jump-key";
 
 
 @Component({
@@ -61,20 +61,19 @@ export class AllSeriesComponent implements OnInit {
   protected readonly metadataService = inject(MetadataService);
 
   title: string = translate('side-nav.all-series');
-  series: Series[] = [];
-  loadingSeries = false;
-  pagination: Pagination = new Pagination();
+  protected readonly pages = new SeriesPages(this.destroyRef);
+  readonly series = this.pages.items;
+  readonly jumpbarKeys = computed(() => this.jumpbarService.getJumpKeys(this.series(), s => s.sortName ?? s.name));
   filter: FilterV2<SeriesFilterField, SeriesSortField> | undefined = undefined;
   filterSettings: SeriesFilterSettings = new SeriesFilterSettings();
   filterOpen: EventEmitter<boolean> = new EventEmitter();
   filterActiveCheck!: FilterV2<SeriesFilterField>;
   filterActive: boolean = false;
-  jumpbarKeys: Array<JumpKey> = [];
   browseTitlePipe = new BrowseTitlePipe();
 
 
   constructor() {
-    this.bulkSelectionService.registerDataSource('series', () => this.series);
+    this.bulkSelectionService.registerDataSource('series', () => this.series());
     this.bulkSelectionService.registerPostAction(res => {
       if (res.effect === 'none') return;
 
@@ -148,30 +147,19 @@ export class AllSeriesComponent implements OnInit {
 
   loadPage() {
     this.filterActive = this.filterUtilityService.isFilterActive(this.filter, this.filterActiveCheck);
-    this.loadingSeries = true;
 
     let filterName = this.route.snapshot.queryParamMap.get('name');
     filterName = filterName ? filterName.split('�')[0] : null;
 
     this.title = this.route.snapshot.queryParamMap.get('title') || filterName || this.filter?.name || translate('all-series.title');
     this.cdRef.markForCheck();
-    this.seriesService.getAllSeriesV2(undefined, undefined, this.filter!).subscribe(series => {
-      this.series = series.result;
-      this.jumpbarKeys = this.jumpbarService.getJumpKeys(this.series, (s: Series) => s.sortName ?? s.name);
-      this.pagination = series.pagination;
-      this.loadingSeries = false;
-      this.cdRef.markForCheck();
-    });
+    const filter = this.filter;
+    this.pages.reset((page, size) => this.seriesService.getAllSeriesV2(page, size, filter));
   }
 
   updateSeries(updatedSeries: Series) {
-    const originalEntity = this.series.find(s => s.id == updatedSeries.id);
-
-    if (originalEntity) {
-      Object.assign(originalEntity, updatedSeries);
-      this.cdRef.markForCheck();
-    }
+    this.series.update(items => items.map(item => item.id === updatedSeries.id ? {...item, ...updatedSeries} : item));
   }
 
-  trackByIdentity = (_: number, item: Series) => `${item.name}_${item.localizedName}_${item.pagesRead}_${item.libraryId}`;
+  trackByIdentity = (_: number, item: Series) => item.id;
 }

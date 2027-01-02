@@ -6,6 +6,7 @@ import { RoleHierarchyAndLibraryOwner1700000000002 } from './migrations/17000000
 import { LibraryIsShared1700000000003 } from './migrations/1700000000003-LibraryIsShared';
 import { AnalyticsMetrics1700000000004 } from './migrations/1700000000004-AnalyticsMetrics';
 import { LibrarySeries1700000000005 } from './migrations/1700000000005-LibrarySeries';
+import { JobQueueOutcomeAndScanIndexes1700000000006 } from './migrations/1700000000006-JobQueueOutcomeAndScanIndexes';
 
 const config = loadAppConfig();
 ensureRuntimeDirectories(config);
@@ -20,6 +21,7 @@ export const AppDataSource = new DataSource({
     LibraryIsShared1700000000003,
     AnalyticsMetrics1700000000004,
     LibrarySeries1700000000005,
+    JobQueueOutcomeAndScanIndexes1700000000006,
   ],
   synchronize: false,
   logging: false,

@@ -94,10 +94,11 @@ export class StorageService {
     return entries.length === 0;
   }
 
-  async writeFileAtomic(targetPath: string, data: Buffer | string): Promise<void> {
+  async writeFileAtomic(targetPath: string, data: Buffer | string, modifiedAt?: Date): Promise<void> {
     await fsp.mkdir(path.dirname(targetPath), { recursive: true });
     const tmp = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
     await fsp.writeFile(tmp, data);
+    if (modifiedAt) await fsp.utimes(tmp, modifiedAt, modifiedAt);
     await fsp.rename(tmp, targetPath);
   }
 

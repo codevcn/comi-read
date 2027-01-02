@@ -1,0 +1,378 @@
+<ng-container *transloco="let t; prefix: 'manage-landing-carousel'">
+  <div class="lc-page">
+    <div class="lc-header">
+      <p class="text-muted mb-0">{{t(activeSubtitleKey())}}</p>
+      <div class="lc-header-actions">
+        <button type="button"
+                class="btn btn-outline-secondary"
+                [disabled]="!isDirty() || saving()"
+                (click)="revertChanges()">
+          {{t('revert')}}
+        </button>
+        <button type="button"
+                class="btn btn-primary"
+                [disabled]="!isDirty() || saving()"
+                (click)="saveChanges()">
+          @if (saving()) {
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          }
+          {{t('save')}}
+        </button>
+      </div>
+    </div>
+
+    <div class="lc-tabs mb-4" role="tablist" [attr.aria-label]="t('tabs-aria')">
+      <button type="button"
+              role="tab"
+              id="tab-landing-carousel"
+              class="lc-tab"
+              [class.is-active]="activeSlot() === 'carousel'"
+              [attr.aria-selected]="activeSlot() === 'carousel'"
+              aria-controls="panel-landing-slot"
+              (click)="switchSlot('carousel')">
+        <i class="fa-solid fa-images" aria-hidden="true"></i>
+        <span>{{t('tab-carousel')}}</span>
+        <span class="lc-tab-count">{{selectedItems().length}}</span>
+        @if (carouselDirty()) {
+          <span class="lc-dirty-dot" [attr.aria-label]="t('unsaved-indicator')"></span>
+        }
+      </button>
+      <button type="button"
+              role="tab"
+              id="tab-landing-shelf"
+              class="lc-tab"
+              [class.is-active]="activeSlot() === 'shelf'"
+              [attr.aria-selected]="activeSlot() === 'shelf'"
+              aria-controls="panel-landing-slot"
+              (click)="switchSlot('shelf')">
+        <i class="fa-solid fa-fire" aria-hidden="true"></i>
+        <span>{{t('tab-shelf')}}</span>
+        <span class="lc-tab-count">{{shelfPreview().length}}</span>
+        @if (shelfDirty()) {
+          <span class="lc-dirty-dot" [attr.aria-label]="t('unsaved-indicator')"></span>
+        }
+      </button>
+      <button type="button"
+              role="tab"
+              id="tab-landing-hero"
+              class="lc-tab"
+              [class.is-active]="activeSlot() === 'hero'"
+              [attr.aria-selected]="activeSlot() === 'hero'"
+              aria-controls="panel-landing-slot"
+              (click)="switchSlot('hero')">
+        <i class="fa-solid fa-bookmark" aria-hidden="true"></i>
+        <span>{{t('tab-hero')}}</span>
+        <span class="lc-tab-count">{{heroSelectedItems().length}}</span>
+        @if (heroDirty()) {
+          <span class="lc-dirty-dot" [attr.aria-label]="t('unsaved-indicator')"></span>
+        }
+      </button>
+    </div>
+
+    <div id="panel-landing-slot"
+         role="tabpanel"
+         [attr.aria-labelledby]="activePanelLabelledBy()">
+      @if (activeSlot() === 'carousel' || activeSlot() === 'hero') {
+        @let manualList = activeManualSelected();
+        @let manualMax = activeManualMaxItems();
+        @let isHero = activeSlot() === 'hero';
+        <div class="lc-notice mb-4" role="note">
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+          <span>{{t(isHero ? 'hero-public-warning' : 'public-warning', {max: manualMax})}}</span>
+        </div>
+
+        <section class="lc-card mb-4">
+          <div class="lc-card-head">
+            <h5 class="mb-0">{{t(isHero ? 'hero-selected-title' : 'selected-title')}}</h5>
+            <span class="lc-counter">{{manualList.length}} / {{manualMax}}</span>
+          </div>
+
+          @if (activeManualLoading()) {
+            <div class="lc-empty text-muted">{{t('loading')}}</div>
+          } @else if (manualList.length === 0) {
+            <div class="lc-empty text-muted">{{t(isHero ? 'hero-selected-empty' : 'selected-empty')}}</div>
+          } @else {
+            <div class="lc-selected-list">
+              @for (item of manualList; track item.seriesId; let idx = $index; let last = $last) {
+                <div class="lc-row">
+                  <span class="lc-order">{{idx + 1}}</span>
+                  <img [src]="coverUrl(item.seriesId)"
+                       [alt]="item.name"
+                       class="lc-thumb"
+                       loading="lazy"
+                       decoding="async" />
+                  <div class="lc-meta">
+                    <div class="lc-name" [title]="item.name">{{item.name}}</div>
+                    <div class="lc-badges">
+                      <span class="lc-pill lc-pill-format">{{item.formatLabel}}</span>
+                      @if (item.publicLibraryIsShared) {
+                        <span class="lc-pill lc-pill-shared">
+                          <i class="fa-solid fa-users me-1" aria-hidden="true"></i>{{t('badge-shared')}}
+                        </span>
+                      } @else {
+                        <span class="lc-pill lc-pill-warn" [title]="t('badge-private-hint')">
+                          <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>{{t('badge-private')}}
+                        </span>
+                      }
+                      @if (isMatureRating(item.ageRating)) {
+                        <span class="lc-pill lc-pill-danger">{{t('badge-mature')}}</span>
+                      }
+                      @if (!item.hasCover) {
+                        <span class="lc-pill lc-pill-warn">{{t('badge-no-cover')}}</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="lc-row-actions">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary lc-icon-btn"
+                            [disabled]="idx === 0"
+                            [title]="t('move-up')"
+                            [attr.aria-label]="t('move-up')"
+                            (click)="moveUp(idx)">
+                      <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary lc-icon-btn"
+                            [disabled]="last"
+                            [title]="t('move-down')"
+                            [attr.aria-label]="t('move-down')"
+                            (click)="moveDown(idx)">
+                      <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger lc-icon-btn"
+                            [title]="t('remove')"
+                            [attr.aria-label]="t('remove')"
+                            (click)="removeSeries(item.seriesId)">
+                      <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </section>
+
+        <section class="lc-card">
+          <div class="lc-card-head">
+            <div>
+              <h5 class="mb-1">{{t('picker-title')}}</h5>
+              <p class="text-muted small mb-0">{{t('picker-subtitle')}}</p>
+            </div>
+          </div>
+
+          <div class="input-group lc-search mb-3">
+            <span class="input-group-text" aria-hidden="true">
+              <i class="fa-solid fa-magnifying-glass"></i>
+            </span>
+            <input type="text"
+                   role="searchbox"
+                   autocomplete="off"
+                   class="form-control"
+                   [placeholder]="t('search-placeholder')"
+                   [ngModel]="searchQuery()"
+                   (ngModelChange)="onSearchChange($event)" />
+            @if (searchQuery()) {
+              <button type="button"
+                      class="btn btn-outline-secondary"
+                      [attr.aria-label]="t('clear-search')"
+                      (click)="clearSearch()">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+              </button>
+            }
+          </div>
+
+          @if (candidatesLoading() && candidates().length === 0) {
+            <div class="lc-empty text-muted">{{t('loading')}}</div>
+          } @else if (candidates().length === 0) {
+            <div class="lc-empty text-muted">{{t('picker-empty')}}</div>
+          } @else {
+            <div class="lc-selected-list">
+              @for (item of candidates(); track item.seriesId) {
+                @let alreadyAdded = selectedIds().has(item.seriesId);
+                <div class="lc-row">
+                  <img [src]="coverUrl(item.seriesId)"
+                       [alt]="item.name"
+                       class="lc-thumb"
+                       loading="lazy"
+                       decoding="async" />
+                  <div class="lc-meta">
+                    <div class="lc-name" [title]="item.name">{{item.name}}</div>
+                    <div class="lc-badges">
+                      <span class="lc-pill lc-pill-format">{{item.formatLabel}}</span>
+                      <span class="lc-lib-name">{{item.libraryName}}</span>
+                      @if (item.publicLibraryIsShared) {
+                        <span class="lc-pill lc-pill-shared">
+                          <i class="fa-solid fa-users me-1" aria-hidden="true"></i>{{t('badge-shared')}}
+                        </span>
+                      }
+                      @if (isMatureRating(item.ageRating)) {
+                        <span class="lc-pill lc-pill-danger">{{t('badge-mature')}}</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="lc-row-actions">
+                    @if (alreadyAdded) {
+                      <span class="lc-pill lc-pill-shared px-2 py-1">
+                        <i class="fa-solid fa-check me-1" aria-hidden="true"></i>{{t('added')}}
+                      </span>
+                    } @else {
+                      <button type="button"
+                              class="btn btn-sm btn-primary text-nowrap"
+                              [disabled]="atLimit() || !item.hasCover"
+                              (click)="addSeries(item)">
+                        <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>{{t('add')}}
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+
+            @if (canLoadMore()) {
+              <div class="text-center mt-3">
+                <button type="button"
+                        class="btn btn-outline-secondary btn-sm"
+                        [disabled]="candidatesLoading()"
+                        (click)="loadMore()">
+                  {{candidatesLoading() ? t('loading') : t('load-more')}}
+                </button>
+              </div>
+            }
+          }
+        </section>
+      } @else {
+        @let cfg = draftShelfConfig();
+        <div class="lc-notice mb-4" role="note">
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+          <span>{{t('shelf-public-warning', {max: shelfMaxLimit()})}}</span>
+        </div>
+
+        <section class="lc-card mb-4">
+          <div class="lc-card-head">
+            <h5 class="mb-0">{{t('shelf-config-title')}}</h5>
+          </div>
+
+          @if (shelfLoading()) {
+            <div class="lc-empty text-muted">{{t('loading')}}</div>
+          } @else {
+            <div class="lc-config-grid">
+              <div class="lc-config-row">
+                <div>
+                  <label class="lc-config-label mb-0" for="shelf-enabled">{{t('shelf-enabled-label')}}</label>
+                  <p class="lc-config-help mb-0">{{t('shelf-enabled-help')}}</p>
+                </div>
+                <div class="form-check form-switch m-0">
+                  <input id="shelf-enabled"
+                         type="checkbox"
+                         class="form-check-input"
+                         role="switch"
+                         [ngModel]="cfg.enabled"
+                         (ngModelChange)="updateShelfConfig('enabled', $event)" />
+                </div>
+              </div>
+
+              <div class="lc-config-row">
+                <div>
+                  <span class="lc-config-label">{{t('shelf-timeframe-label')}}</span>
+                  <p class="lc-config-help mb-0">{{t('shelf-timeframe-help')}}</p>
+                </div>
+                <div class="lc-seg-group" role="group" [attr.aria-label]="t('shelf-timeframe-label')">
+                  @for (tf of timeframes; track tf) {
+                    <button type="button"
+                            class="lc-seg-btn"
+                            [class.is-active]="cfg.timeframe === tf"
+                            [attr.aria-pressed]="cfg.timeframe === tf"
+                            (click)="updateShelfConfig('timeframe', tf)">
+                      {{t(timeframeLabelKey(tf))}}
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="lc-config-row">
+                <div>
+                  <label class="lc-config-label mb-0" for="shelf-limit">{{t('shelf-limit-label')}}</label>
+                  <p class="lc-config-help mb-0">{{t('shelf-limit-help', {max: shelfMaxLimit()})}}</p>
+                </div>
+                <div class="lc-limit-control">
+                  <input id="shelf-limit"
+                         type="range"
+                         class="form-range"
+                         min="1"
+                         [max]="shelfMaxLimit()"
+                         step="1"
+                         [ngModel]="cfg.limit"
+                         (ngModelChange)="updateShelfConfig('limit', $event)" />
+                  <span class="lc-limit-value">{{cfg.limit}}</span>
+                </div>
+              </div>
+
+              <div class="lc-config-row">
+                <div>
+                  <label class="lc-config-label mb-0" for="shelf-hide-mature">{{t('shelf-hide-mature-label')}}</label>
+                  <p class="lc-config-help mb-0">{{t('shelf-hide-mature-help')}}</p>
+                </div>
+                <div class="form-check form-switch m-0">
+                  <input id="shelf-hide-mature"
+                         type="checkbox"
+                         class="form-check-input"
+                         role="switch"
+                         [ngModel]="cfg.hideMature"
+                         (ngModelChange)="updateShelfConfig('hideMature', $event)" />
+                </div>
+              </div>
+            </div>
+          }
+        </section>
+
+        <section class="lc-card">
+          <div class="lc-card-head">
+            <div>
+              <h5 class="mb-1">{{t('shelf-preview-title')}}</h5>
+              <p class="text-muted small mb-0">{{t('shelf-preview-subtitle')}}</p>
+            </div>
+            <span class="lc-counter">{{shelfPreview().length}} / {{savedShelfConfig().limit}}</span>
+          </div>
+
+          @if (shelfLoading()) {
+            <div class="lc-empty text-muted">{{t('loading')}}</div>
+          } @else if (!savedShelfConfig().enabled) {
+            <div class="lc-empty text-muted">{{t('shelf-preview-disabled')}}</div>
+          } @else if (shelfPreview().length === 0) {
+            <div class="lc-empty text-muted">{{t('shelf-preview-empty')}}</div>
+          } @else {
+            <div class="lc-selected-list">
+              @for (item of shelfPreview(); track item.seriesId; let idx = $index) {
+                <div class="lc-row">
+                  <span class="lc-order">{{idx + 1}}</span>
+                  <img [src]="coverUrl(item.seriesId)"
+                       [alt]="item.name"
+                       class="lc-thumb"
+                       loading="lazy"
+                       decoding="async" />
+                  <div class="lc-meta">
+                    <div class="lc-name" [title]="item.name">{{item.name}}</div>
+                    <div class="lc-badges">
+                      <span class="lc-pill lc-pill-format">{{item.formatLabel}}</span>
+                      <span class="lc-pill lc-pill-shared">
+                        <i class="fa-solid fa-users me-1" aria-hidden="true"></i>{{item.libraryName}}
+                      </span>
+                      @if (isMatureRating(item.ageRating)) {
+                        <span class="lc-pill lc-pill-danger">{{t('badge-mature')}}</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="lc-views-pill">
+                    <i class="fa-solid fa-eye me-1" aria-hidden="true"></i>
+                    <span>{{item.views}} {{t('shelf-views-unit')}}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+  </div>
+</ng-container>

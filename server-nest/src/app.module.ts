@@ -46,6 +46,15 @@ import {
   RatingController,
   ReviewController,
 } from './modules/catalog/metadata.controllers';
+import {
+  AdminLandingCarouselController,
+  AdminLandingHeroController,
+  AdminLandingShelfController,
+  LandingCarouselService,
+  PublicLandingCarouselController,
+  PublicLandingHeroController,
+  PublicLandingShelfController,
+} from './modules/admin/landing-carousel.controller';
 import { HealthController, LocaleController } from './modules/health/health.controller';
 import { AnalyticsCollectorService } from './modules/analytics/analytics-collector.service';
 import { AnalyticsController } from './modules/analytics/analytics.controller';
@@ -137,6 +146,12 @@ export class AppModule implements OnModuleInit {
         LocaleController,
         AnalyticsController,
         AdminController,
+        AdminLandingCarouselController,
+        AdminLandingHeroController,
+        AdminLandingShelfController,
+        PublicLandingCarouselController,
+        PublicLandingHeroController,
+        PublicLandingShelfController,
         ActivityController,
         PanelsController,
         AccountController,
@@ -202,6 +217,7 @@ export class AppModule implements OnModuleInit {
         AuthService,
         RoleHierarchyService,
         AccessControlService,
+        LandingCarouselService,
         ScannerService,
         FolderWatchService,
         SchedulerService,
@@ -220,6 +236,7 @@ export class AppModule implements OnModuleInit {
         AuthService,
         RoleHierarchyService,
         AccessControlService,
+        LandingCarouselService,
         ScannerService,
       ],
     };

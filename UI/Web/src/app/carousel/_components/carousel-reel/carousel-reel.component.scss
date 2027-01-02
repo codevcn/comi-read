@@ -36,6 +36,10 @@
   user-select: none;
 }
 
+:host ::ng-deep swiper-slide.windowed {
+  width: var(--card-image-width) !important;
+}
+
 ::ng-deep swiper-container {
     margin-bottom: 0.625rem;
 }

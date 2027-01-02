@@ -14,8 +14,33 @@ const MAX_INPUT_PIXELS = 268_402_689; // Sharp default ~16384^2
 @Injectable()
 export class ImageService {
   private readonly logger = new Logger(ImageService.name);
+  private readonly cardThumbnails = new Map<string, Promise<string>>();
 
   constructor(private readonly storage: StorageService) {}
+
+  async getSeriesCardThumbnail(id: number, source: string, modifiedAt: Date, width: 160 | 320): Promise<string> {
+    const target = this.storage.resolveCachePath('series-covers', `${id}-${width}.webp`);
+    const key = `${target}:${modifiedAt.getTime()}`;
+    const pending = this.cardThumbnails.get(key);
+    if (pending) return pending;
+    const task = (async () => {
+      const cached = await fsp.stat(target).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+      });
+      if (cached?.mtime.getTime() === modifiedAt.getTime()) return target;
+      const thumbnail = await sharp(source, { failOn: 'error', limitInputPixels: MAX_INPUT_PIXELS })
+        .rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+      await this.storage.writeFileAtomic(target, thumbnail, modifiedAt);
+      return target;
+    })();
+    this.cardThumbnails.set(key, task);
+    try {
+      return await task;
+    } finally {
+      this.cardThumbnails.delete(key);
+    }
+  }
 
   getExtensionForFormat(format: EncodeFormat): string {
     switch (format) {
@@ -119,7 +144,7 @@ export class ImageService {
     return pipeline.toBuffer();
   }
 
-  async getImageDimensions(input: Buffer): Promise<{ width: number; height: number }> {
+  async getImageDimensions(input: Buffer | string): Promise<{ width: number; height: number }> {
     const meta = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
     return { width: meta.width ?? 0, height: meta.height ?? 0 };
   }

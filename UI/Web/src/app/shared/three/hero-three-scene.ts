@@ -166,6 +166,9 @@ export class ComiHeroThreeScene {
   private readonly rimPeach: THREE.PointLight;
   private readonly cursorLight?: THREE.PointLight;
   private readonly coverTextures: THREE.Texture[] = [];
+  private readonly volumeGroupMats: THREE.MeshStandardMaterial[] = [];
+  private loadedCoverUrls: string[] = [];
+  private coverUpdateToken = 0;
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
   private readonly disposableTex: THREE.Texture[] = [];
@@ -261,6 +264,7 @@ export class ComiHeroThreeScene {
     const loader = new THREE.TextureLoader();
     const fallbackTex = createPaperEdgeTexture();
     this.disposableTex.push(fallbackTex);
+    this.loadedCoverUrls = [...options.coverUrls];
 
     options.coverUrls.forEach(url => {
       const tex = loader.load(url, loaded => {
@@ -352,6 +356,7 @@ export class ComiHeroThreeScene {
         color: '#dde8e3',
       });
       this.disposableMats.push(mat);
+      this.volumeGroupMats.push(mat);
 
       const inst = new THREE.InstancedMesh(miniGeo, mat, perGroup);
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -532,12 +537,67 @@ export class ComiHeroThreeScene {
   }
 
   setActiveVolume(index: number): void {
-    if (!this.heroFrontMat || this.activeIndex === index || !this.coverTextures[index]) return;
-    this.activeIndex = index;
-    this.heroFrontMat.map = this.coverTextures[index];
-    this.heroFrontMat.emissiveMap = this.coverTextures[index];
+    const count = this.coverTextures.length;
+    if (!this.heroFrontMat || count === 0) return;
+    const safeIdx = ((index % count) + count) % count;
+    if (this.activeIndex === safeIdx) return;
+    const tex = this.coverTextures[safeIdx];
+    if (!tex) return;
+    this.activeIndex = safeIdx;
+    this.heroFrontMat.map = tex;
+    this.heroFrontMat.emissiveMap = tex;
     this.heroFrontMat.needsUpdate = true;
     this.switchPulse = 1;
+  }
+
+  setCoverUrls(urls: string[]): void {
+    if (this.disposed || urls.length === 0) return;
+    if (
+      urls.length === this.loadedCoverUrls.length &&
+      urls.every((url, idx) => url === this.loadedCoverUrls[idx])
+    ) {
+      return;
+    }
+    this.loadedCoverUrls = [...urls];
+    const token = ++this.coverUpdateToken;
+    const loader = new THREE.TextureLoader();
+    const nextTextures: THREE.Texture[] = [];
+    const total = urls.length;
+    const clampedActive = Math.min(Math.max(0, this.activeIndex), total - 1);
+    this.activeIndex = clampedActive;
+
+    urls.forEach((url, idx) => {
+      loader.load(url, loaded => {
+        if (this.disposed || token !== this.coverUpdateToken) {
+          loaded.dispose();
+          return;
+        }
+        loaded.colorSpace = THREE.SRGBColorSpace;
+        loaded.anisotropy = this.isMobile ? 1 : Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
+        loaded.needsUpdate = true;
+        nextTextures[idx] = loaded;
+        this.disposableTex.push(loaded);
+        this.coverTextures[idx] = loaded;
+
+        if (this.heroFrontMat && idx === this.activeIndex) {
+          this.heroFrontMat.map = loaded;
+          this.heroFrontMat.emissiveMap = loaded;
+          this.heroFrontMat.needsUpdate = true;
+          this.switchPulse = 1;
+        }
+        this.volumeGroupMats.forEach((mat, gIdx) => {
+          if (gIdx % total === idx) {
+            mat.map = loaded;
+            mat.emissiveMap = loaded;
+            mat.needsUpdate = true;
+          }
+        });
+      });
+    });
+
+    if (this.coverTextures.length > total) {
+      this.coverTextures.length = total;
+    }
   }
 
   setPresentation(state: HeroPresentationState): void {

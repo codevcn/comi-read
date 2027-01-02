@@ -56,6 +56,23 @@ img {
     width: 100%;
     max-height: calc(100dvh);
   }
+
+  &.has-width-override {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: visible;
+    overflow-x: hidden;
+
+    img.has-width-override {
+      height: auto;
+      max-height: none;
+      max-width: 100%;
+      margin: auto;
+      object-fit: contain;
+    }
+  }
 }
 
 

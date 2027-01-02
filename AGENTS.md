@@ -33,9 +33,11 @@ npx ng build --configuration production
 # VPS Deploy (PowerShell, repo root — requires configured SSH target)
 .\scripts\deploy-vps.ps1
 .\scripts\deploy-vps.ps1 -Rollback
+# Docs drift check (repo root, read-only)
+node scripts/check-doc-drift.js
 ```
 
-See [docs/guides/local-development.md](docs/guides/local-development.md) and [docs/guides/deployment-and-ops.md](docs/guides/deployment-and-ops.md) for full details and parameters.
+See [docs/guides/local-development.md](docs/guides/local-development.md), [docs/guides/deployment-and-ops.md](docs/guides/deployment-and-ops.md), and [docs/guides/documentation-map.md](docs/guides/documentation-map.md) for full details and parameters.
 
 ## Verification Limits
 
@@ -45,12 +47,8 @@ See [docs/guides/local-development.md](docs/guides/local-development.md) and [do
 
 ## Documentation Sync Rules
 
-Update only the authoritative documents affected by a change:
+Follow the single routing map in [docs/guides/documentation-map.md](docs/guides/documentation-map.md) for **No-Doc / Fix / Update / Scale** classification, exact SSOT target files (including version bumps, migrations, env vars, tests, security/privacy, and ADRs), and anti-bloat rules.
 
-- **Feature behavior changed:** update the matching spec in `docs/features/`.
-- **Notable release/change:** add an entry to [CHANGELOG.md](CHANGELOG.md).
-- **Major architectural decision changed:** add a new ADR in `docs/decisions/` (never delete accepted ADRs; mark superseded ones `Superseded by ADR-NNNN`).
-- **Contract, schema, or env var changed:** update [docs/specs/architecture.md](docs/specs/architecture.md) and/or [docs/specs/external-services.md](docs/specs/external-services.md).
-- **Privacy/security boundary changed:** update [PRIVACY.md](PRIVACY.md) and/or [SECURITY.md](SECURITY.md).
-- **Historical plans/reports:** place in `docs/archive/` with an archive banner rather than mixing with living docs.
-- **Core architecture, modules, routes, env vars, or guardrails changed:** update [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) alongside affected `docs/` specs.
+- Never delete accepted ADRs in `docs/decisions/` (mark superseded ones `Superseded by ADR-NNNN`).
+- Keep `PROJECT_CONTEXT.md` concise (**replace, do not append**; link to SSOTs instead of copying).
+- Run `node scripts/check-doc-drift.js` after doc-, version-, schema-, test-, or route-affecting changes.

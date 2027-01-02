@@ -2,6 +2,7 @@ import {LibraryType} from "./library/library";
 import {MangaFormat} from "./manga-format";
 
 export interface SeriesGroup {
+    coverImage?: string | null;
     seriesId: number;
     seriesName: string;
     localizedSeriesName: string;

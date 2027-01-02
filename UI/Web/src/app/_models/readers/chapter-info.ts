@@ -27,6 +27,7 @@ export interface ChapterInfo {
      */
     doublePairs?: {[key: number]: number};
     seriesTotalPagesRead: number;
+    pagesRead?: number;
     seriesTotalPages: number;
     seriesPublicationStatus: PublicationStatus | null;
 }

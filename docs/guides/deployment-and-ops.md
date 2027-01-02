@@ -10,15 +10,30 @@ The VPS runtime uses Node.js 22, PM2 (`deploy/vps/ecosystem.config.cjs`), Nginx 
 2. **Nginx & TLS:** Install `deploy/vps/nginx-comi-read.conf.template` into `/etc/nginx/sites-available/comi-read`, symlink to `sites-enabled/`, verify `Upgrade`/`Connection` on `/hubs/` and `proxy_request_buffering off` on `/api/ingest/`, and issue TLS certificates with Certbot.
 3. **Deploy a release (from PowerShell on local machine):**
 
-```powershell
-# Full build (UI/Web + server-nest) and remote activation
-.\scripts\deploy-vps.ps1 -VpsHost <vps-host> -VpsUser <user> -KeyPath <path-to-ssh-key>
+`scripts/deploy-vps.ps1` resolves connection settings in order: **CLI flags** (`-VpsHost`, `-VpsUser`, `-KeyPath`) → **process env** → **gitignored repo-root `.env`**. Leading `~/` in `COMI_VPS_KEY_PATH` expands to `$env:USERPROFILE`, and `IdentitiesOnly=yes` is always enabled.
 
-# Stage locally without uploading
+Supported local `.env` keys (never commit `.env` or SSH keys):
+- `COMI_VPS_HOST` *(required via CLI, env, or `.env`, including for `-DryRun`)*
+- `COMI_VPS_USER` *(default: `ubuntu`)*
+- `COMI_VPS_KEY_PATH` *(required via CLI, env, or `.env`, including for `-DryRun`)*
+- `COMI_VPS_SERVER_ALIVE_INTERVAL` *(default: `30`)*
+- `COMI_VPS_SERVER_ALIVE_COUNT_MAX` *(default: `3`)*
+
+```powershell
+# Full build (UI/Web + server-nest) and remote activation using .env / env vars
+.\scripts\deploy-vps.ps1
+
+# Package & deploy existing dist/ outputs without rebuilding
+.\scripts\deploy-vps.ps1 -SkipBuild
+
+# Stage locally without uploading (still validates host & key path)
 .\scripts\deploy-vps.ps1 -DryRun
 
 # Roll back symlink to the previous release
-.\scripts\deploy-vps.ps1 -VpsHost <vps-host> -VpsUser <user> -KeyPath <path-to-ssh-key> -Rollback
+.\scripts\deploy-vps.ps1 -Rollback
+
+# Override target explicitly via CLI flags
+.\scripts\deploy-vps.ps1 -VpsHost <vps-host> -VpsUser <user> -KeyPath <path-to-ssh-key>
 ```
 
 Deployment steps performed remotely:

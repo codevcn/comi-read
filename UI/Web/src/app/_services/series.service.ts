@@ -130,7 +130,8 @@ export class SeriesService {
     let params = new HttpParams();
     params = this.utilityService.addPaginationIfExists(params, pageNum, itemsPerPage);
 
-    return this.httpClient.post<SeriesGroup[]>(this.baseUrl + 'series/recently-updated-series', {}, {params});
+    return this.httpClient.post<SeriesGroup[]>(this.baseUrl + 'series/recently-updated-series', {}, {params, observe: 'response'})
+      .pipe(map(response => this.utilityService.createPaginatedResult<SeriesGroup>(response)));
   }
 
   getWantToRead(pageNum?: number, itemsPerPage?: number, filter?: FilterV2<SeriesFilterField>, userId: number | null = null): Observable<PaginatedResult<Series[]>> {

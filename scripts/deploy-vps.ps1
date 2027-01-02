@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$VpsHost = $env:COMI_VPS_HOST,
-    [string]$VpsUser = $(if ($env:COMI_VPS_USER) { $env:COMI_VPS_USER } else { 'ubuntu' }),
-    [string]$KeyPath = $env:COMI_VPS_KEY_PATH,
+    [string]$VpsHost,
+    [string]$VpsUser,
+    [string]$KeyPath,
     [string]$RemoteBase = '/srv/comi-read',
     [int]$KeepReleases = 3,
     [switch]$SkipBuild,
@@ -11,15 +11,104 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+function Read-DotEnvFile {
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return $map
+    }
+    foreach ($rawLine in [System.IO.File]::ReadAllLines($Path)) {
+        $line = $rawLine.Trim()
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) {
+            continue
+        }
+        if ($line.StartsWith('export ')) {
+            $line = $line.Substring(7).Trim()
+        }
+        $eqIdx = $line.IndexOf('=')
+        if ($eqIdx -lt 1) {
+            continue
+        }
+        $key = $line.Substring(0, $eqIdx).Trim()
+        $value = $line.Substring($eqIdx + 1).Trim()
+        if ($value.Length -ge 2 -and (
+            ($value.StartsWith('"') -and $value.EndsWith('"')) -or
+            ($value.StartsWith("'") -and $value.EndsWith("'"))
+        )) {
+            $value = $value.Substring(1, $value.Length - 2)
+        }
+        $map[$key] = $value
+    }
+    return $map
+}
+
+function Resolve-DeploySetting {
+    param(
+        [string]$ExplicitValue,
+        [string]$EnvName,
+        [hashtable]$DotEnv,
+        [string]$DefaultValue = ''
+    )
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitValue)) {
+        return $ExplicitValue.Trim()
+    }
+    $envVal = [System.Environment]::GetEnvironmentVariable($EnvName)
+    if (-not [string]::IsNullOrWhiteSpace($envVal)) {
+        return $envVal.Trim()
+    }
+    if ($DotEnv.ContainsKey($EnvName) -and -not [string]::IsNullOrWhiteSpace($DotEnv[$EnvName])) {
+        return $DotEnv[$EnvName].Trim()
+    }
+    return $DefaultValue
+}
+
+function Expand-UserPath {
+    param([string]$PathValue)
+    if ([string]::IsNullOrWhiteSpace($PathValue)) {
+        return $PathValue
+    }
+    if ($PathValue -eq '~') {
+        return $env:USERPROFILE
+    }
+    if ($PathValue.StartsWith('~/') -or $PathValue.StartsWith('~\')) {
+        return Join-Path $env:USERPROFILE ($PathValue.Substring(2))
+    }
+    return $PathValue
+}
+
+$DotEnv = Read-DotEnvFile -Path (Join-Path $RepoRoot '.env')
+$VpsHost = Resolve-DeploySetting -ExplicitValue $VpsHost -EnvName 'COMI_VPS_HOST' -DotEnv $DotEnv
+$VpsUser = Resolve-DeploySetting -ExplicitValue $VpsUser -EnvName 'COMI_VPS_USER' -DotEnv $DotEnv -DefaultValue 'ubuntu'
+$KeyPath = Expand-UserPath (Resolve-DeploySetting -ExplicitValue $KeyPath -EnvName 'COMI_VPS_KEY_PATH' -DotEnv $DotEnv)
+$ServerAliveIntervalRaw = Resolve-DeploySetting -ExplicitValue '' -EnvName 'COMI_VPS_SERVER_ALIVE_INTERVAL' -DotEnv $DotEnv -DefaultValue '30'
+$ServerAliveCountMaxRaw = Resolve-DeploySetting -ExplicitValue '' -EnvName 'COMI_VPS_SERVER_ALIVE_COUNT_MAX' -DotEnv $DotEnv -DefaultValue '3'
+
+$ServerAliveInterval = 0
+if (-not [int]::TryParse($ServerAliveIntervalRaw, [ref]$ServerAliveInterval) -or $ServerAliveInterval -lt 0) {
+    throw "Invalid COMI_VPS_SERVER_ALIVE_INTERVAL: '$ServerAliveIntervalRaw'"
+}
+$ServerAliveCountMax = 0
+if (-not [int]::TryParse($ServerAliveCountMaxRaw, [ref]$ServerAliveCountMax) -or $ServerAliveCountMax -lt 1) {
+    throw "Invalid COMI_VPS_SERVER_ALIVE_COUNT_MAX: '$ServerAliveCountMaxRaw'"
+}
+
 if ([string]::IsNullOrWhiteSpace($VpsHost)) {
-    throw 'Missing VPS host: pass -VpsHost <host> or set $env:COMI_VPS_HOST.'
+    throw 'Missing VPS host: pass -VpsHost <host>, set $env:COMI_VPS_HOST, or define COMI_VPS_HOST in root .env.'
 }
 if ([string]::IsNullOrWhiteSpace($KeyPath)) {
-    throw 'Missing SSH key path: pass -KeyPath <path> or set $env:COMI_VPS_KEY_PATH.'
+    throw 'Missing SSH key path: pass -KeyPath <path>, set $env:COMI_VPS_KEY_PATH, or define COMI_VPS_KEY_PATH in root .env.'
 }
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $SshTarget = "$VpsUser@$VpsHost"
-$SshOpts = @('-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10', '-i', $KeyPath)
+$SshOpts = @(
+    '-o', 'BatchMode=yes',
+    '-o', 'IdentitiesOnly=yes',
+    '-o', 'ConnectTimeout=10',
+    '-o', "ServerAliveInterval=$ServerAliveInterval",
+    '-o', "ServerAliveCountMax=$ServerAliveCountMax",
+    '-i', $KeyPath
+)
 
 function Invoke-Checked {
     param([string]$File, [string[]]$ArgsList, [string]$Label)

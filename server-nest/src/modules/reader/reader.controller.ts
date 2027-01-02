@@ -39,6 +39,19 @@ import { StorageService } from '../../infrastructure/storage/storage.service';
 import { AccessControlService, AuthenticatedRequest } from '../auth/auth.guards';
 import { AnalyticsCollectorService } from '../analytics/analytics-collector.service';
 
+const MAX_DIMENSION_FILES = 500;
+const MAX_ARCHIVE_DIMENSIONS = 300;
+const MAX_CHAPTER_DIMENSION_CACHE = 50;
+
+interface ReaderPageDimension {
+  pageNumber: number;
+  width: number;
+  height: number;
+  fileName: string;
+  isWide: boolean;
+}
+type PageFile = Pick<MangaFile, 'filePath' | 'format' | 'pages'>;
+
 @ApiTags('Reader')
 @Controller('api/Reader')
 export class ReaderController {
@@ -59,15 +72,19 @@ export class ReaderController {
     private readonly analytics: AnalyticsCollectorService,
   ) {}
 
-  private readonly chapterDimCache = new Map<
-    string,
-    Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }>
-  >();
+  private readonly chapterDimCache = new Map<number, {
+    version: string;
+    dimensions: Promise<ReaderPageDimension[]>;
+  }>();
 
-  private async resolveChapterWithFiles(user: AuthenticatedRequest['user'], chapterId: number) {
+  private async assertChapterAccess(user: AuthenticatedRequest['user'], chapterId: number) {
     if (!(await this.accessControl.hasAccessToChapter(user!.userId, chapterId, user))) {
       throw new ForbiddenException('Access denied');
     }
+  }
+
+  private async resolveChapterWithFiles(user: AuthenticatedRequest['user'], chapterId: number) {
+    await this.assertChapterAccess(user, chapterId);
     const chapter = await this.chapterRepo.findOne({
       where: { id: chapterId },
       relations: { volume: { series: true }, files: true },
@@ -77,10 +94,20 @@ export class ReaderController {
     return { chapter, files };
   }
 
-  private async resolvePageFileAndIndex(
-    files: MangaFile[],
+  private async resolveImagePage(user: AuthenticatedRequest['user'], chapterId: number, pageIndex: number) {
+    await this.assertChapterAccess(user, chapterId);
+    const files = await this.fileRepo.find({
+      where: { chapterId },
+      select: { filePath: true, format: true, pages: true },
+    });
+    files.sort((a, b) => naturalCompare(a.filePath, b.filePath));
+    return this.resolvePageFileAndIndex(files, pageIndex);
+  }
+
+  private async resolvePageFileAndIndex<T extends PageFile>(
+    files: T[],
     pageIndex: number,
-  ): Promise<{ file: MangaFile; localPage: number } | null> {
+  ): Promise<{ file: T; localPage: number } | null> {
     if (pageIndex < 0) return null;
     let cursor = 0;
     for (const f of files) {
@@ -93,9 +120,7 @@ export class ReaderController {
     return null;
   }
 
-  private computeDoublePairs(
-    dimensions: Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }>,
-  ): Record<number, number> {
+  private computeDoublePairs(dimensions: ReaderPageDimension[]): Record<number, number> {
     const pairs: Record<number, number> = {};
     if (dimensions.length === 0) return pairs;
     let pairStart = true;
@@ -106,7 +131,7 @@ export class ReaderController {
       if (dim.isWide) {
         pairs[dim.pageNumber] = dim.pageNumber;
         pairStart = true;
-      } else if (previousPage.isWide || previousPage.pageNumber === 0) {
+      } else if (previousPage.isWide || previousPage.pageNumber === 0 || previousPage.pageNumber + 1 !== dim.pageNumber) {
         pairs[dim.pageNumber] = dim.pageNumber;
         pairStart = true;
       } else {
@@ -118,6 +143,64 @@ export class ReaderController {
     return pairs;
   }
 
+  private async getChapterPageDimensions(chapterId: number, files: MangaFile[]): Promise<ReaderPageDimension[]> {
+    const sampled = files.slice(0, MAX_DIMENSION_FILES);
+    const version = JSON.stringify(await Promise.all(sampled.map(async file => [
+      file.id, file.filePath, file.format, file.pages,
+      await this.archive.getReaderFileVersion(file.filePath).catch(() => null),
+    ])));
+    const cached = this.chapterDimCache.get(chapterId);
+    if (cached?.version === version) {
+      this.chapterDimCache.delete(chapterId);
+      this.chapterDimCache.set(chapterId, cached);
+      return cached.dimensions;
+    }
+    if (!cached && this.chapterDimCache.size >= MAX_CHAPTER_DIMENSION_CACHE) {
+      this.chapterDimCache.delete(this.chapterDimCache.keys().next().value!);
+    }
+    const result = { version, dimensions: this.readChapterPageDimensions(sampled).then(({ dimensions, complete }) => {
+      if (!complete && this.chapterDimCache.get(chapterId) === result) this.chapterDimCache.delete(chapterId);
+      return dimensions;
+    }) };
+    this.chapterDimCache.set(chapterId, result);
+    return result.dimensions;
+  }
+
+  private async readChapterPageDimensions(files: MangaFile[]) {
+    const dimensions: ReaderPageDimension[] = [];
+    let page = 0;
+    let complete = true;
+    const append = async (pageNumber: number, fileName: string, image: Buffer | string | null) => {
+      const { width, height } = image === null
+        ? { width: 0, height: 0 }
+        : await this.imageService.getImageDimensions(image).catch(() => ({ width: 0, height: 0 }));
+      if (!width || !height) complete = false;
+      dimensions.push({ pageNumber, width, height, fileName, isWide: width > height });
+    };
+    for (const file of files) {
+      if (file.format === MangaFormat.Image) {
+        await append(page++, file.fileName, file.filePath);
+        continue;
+      }
+      let filePages = file.pages;
+      if (file.format === MangaFormat.Archive) {
+        try {
+          let localPage = 0;
+          const limit = Math.min(MAX_ARCHIVE_DIMENSIONS, file.pages || MAX_ARCHIVE_DIMENSIONS);
+          const count = await this.archive.inspectReaderArchivePages(file.filePath, limit,
+            (entryName, buffer) => append(page + localPage++, entryName, buffer));
+          filePages ||= count;
+        } catch {
+          complete = false;
+        }
+      }
+      // Follow the same file boundaries as resolvePageFileAndIndex, even when only a
+      // subset of this archive has dimension data.
+      page += filePages;
+    }
+    return { dimensions, complete };
+  }
+
   @Get('chapter-info')
   async getChapterInfo(
     @Req() req: AuthenticatedRequest,
@@ -126,66 +209,17 @@ export class ReaderController {
   ) {
     const id = Number(chapterId);
     const { chapter, files } = await this.resolveChapterWithFiles(req.user, id);
-    const progress = await this.progressRepo.findOne({
-      where: { appUserId: req.user!.userId, chapterId: chapter.id },
-    });
     const series = chapter.volume.series;
-    const pageDimensions: Array<{ pageNumber: number; width: number; height: number; fileName: string; isWide: boolean }> = [];
-
-    if (includeDimensions === 'true' && files.length > 0 && series.format !== MangaFormat.Epub && series.format !== MangaFormat.Pdf) {
-      const cacheKey = `${chapter.id}:${files.map((f) => `${f.id}:${f.bytes}`).join(',')}`;
-      const cached = this.chapterDimCache.get(cacheKey);
-      if (cached) {
-        pageDimensions.push(...cached);
-      } else {
-        let idx = 0;
-        for (const f of files.slice(0, 500)) {
-          if (f.format === MangaFormat.Image) {
-            try {
-              const buf = await fsp.readFile(f.filePath);
-              const dim = await this.imageService.getImageDimensions(buf);
-              pageDimensions.push({ pageNumber: idx, width: dim.width, height: dim.height, fileName: f.fileName, isWide: dim.width > dim.height });
-            } catch {
-              pageDimensions.push({ pageNumber: idx, width: 0, height: 0, fileName: f.fileName, isWide: false });
-            }
-            idx++;
-          } else if (f.format === MangaFormat.Archive) {
-            try {
-              const entries = await this.archive.listImagePages(f.filePath);
-              for (const entryName of entries.slice(0, 300)) {
-                try {
-                  const buf = await this.archive.readEntryBuffer(f.filePath, entryName);
-                  const dim = await this.imageService.getImageDimensions(buf);
-                  pageDimensions.push({
-                    pageNumber: idx,
-                    width: dim.width,
-                    height: dim.height,
-                    fileName: entryName,
-                    isWide: dim.width > dim.height,
-                  });
-                } catch {
-                  pageDimensions.push({ pageNumber: idx, width: 0, height: 0, fileName: entryName, isWide: false });
-                }
-                idx++;
-              }
-            } catch {
-              idx += f.pages;
-            }
-          } else {
-            idx += f.pages;
-          }
-        }
-        if (this.chapterDimCache.size >= 50) {
-          const oldest = this.chapterDimCache.keys().next().value;
-          if (oldest) this.chapterDimCache.delete(oldest);
-        }
-        this.chapterDimCache.set(cacheKey, [...pageDimensions]);
-      }
-    }
+    const needsDimensions = includeDimensions === 'true' && files.length > 0
+      && series.format !== MangaFormat.Epub && series.format !== MangaFormat.Pdf;
+    const [progress, pageDimensions, eff] = await Promise.all([
+      this.progressRepo.findOne({ where: { appUserId: req.user!.userId, chapterId: chapter.id } }),
+      needsDimensions ? this.getChapterPageDimensions(id, files) : [],
+      this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, series, req.user),
+    ]);
 
     const doublePairs = this.computeDoublePairs(pageDimensions);
     this.analytics.trackChapterOpen(req.user!.userId, series.id, series.libraryId);
-    const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, series, req.user);
 
     return {
       chapterNumber: chapter.range,
@@ -249,8 +283,7 @@ export class ReaderController {
     if (!Number.isInteger(id) || !Number.isInteger(pageIndex) || pageIndex < 0) {
       throw new BadRequestException('Invalid chapterId or page');
     }
-    const { files } = await this.resolveChapterWithFiles(req.user, id);
-    const target = await this.resolvePageFileAndIndex(files, pageIndex);
+    const target = await this.resolveImagePage(req.user, id, pageIndex);
     if (!target) {
       throw new NotFoundException('Page not found');
     }
@@ -272,8 +305,7 @@ export class ReaderController {
     @Query('chapterId') chapterId: string,
     @Query('page') page: string,
   ) {
-    const { files } = await this.resolveChapterWithFiles(req.user, Number(chapterId));
-    const target = await this.resolvePageFileAndIndex(files, Number(page));
+    const target = await this.resolveImagePage(req.user, Number(chapterId), Number(page));
     if (!target) throw new NotFoundException('Page not found');
     const pageData = await this.archive.getPageBuffer(target.file.filePath, target.localPage);
     if (!pageData) throw new NotFoundException('Thumbnail unavailable');
@@ -799,10 +831,30 @@ export class ReaderController {
     @Res() res: Response,
     @Query('chapterId') chapterId: string,
     @Query('page') page: string,
+    @Query('seriesId') seriesId?: string,
   ) {
-    const bm = await this.bookmarkRepo.findOne({
-      where: { appUserId: req.user!.userId, chapterId: Number(chapterId), page: Number(page) },
-    });
+    const appUserId = req.user!.userId;
+    const pageIndex = Number(page);
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) throw new NotFoundException('Bookmark not found');
+
+    let bm: AppUserBookmark | null;
+    if (chapterId === undefined && seriesId !== undefined) {
+      const id = Number(seriesId);
+      if (!Number.isSafeInteger(id) || id < 1 || !(await this.accessControl.hasAccessToSeries(appUserId, id, req.user))) {
+        throw new NotFoundException('Bookmark not found');
+      }
+      const [bookmark] = await this.bookmarkRepo.find({
+        where: { appUserId, seriesId: id },
+        order: { chapterId: 'ASC', page: 'ASC', id: 'ASC' },
+        skip: pageIndex,
+        take: 1,
+      });
+      bm = bookmark ?? null;
+    } else {
+      bm = await this.bookmarkRepo.findOne({
+        where: { appUserId, chapterId: Number(chapterId), page: pageIndex },
+      });
+    }
     if (!bm || !bm.fileName) throw new NotFoundException('Bookmark not found');
     const p = this.storage.resolveBookmarkPath(bm.fileName);
     const buf = await fsp.readFile(p);
@@ -818,7 +870,7 @@ export class ReaderController {
     }
     const pages = await this.bookmarkRepo.count({ where: { appUserId: req.user!.userId, seriesId: s.id } });
     const eff = await this.accessControl.resolveEffectiveLibraryForSeries(req.user!.userId, s, req.user);
-    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: eff.libraryId, pages, pageDimensions: [], doublePairs: {} };
+    return { seriesName: s.name, seriesFormat: s.format, seriesId: s.id, libraryId: eff.libraryId, libraryType: eff.libraryType, pages, pageDimensions: [], doublePairs: {} };
   }
 
   // Personal Table of Contents (PTOC)

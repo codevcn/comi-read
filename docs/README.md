@@ -23,6 +23,7 @@ Master navigation for **Comi Read**. Current source-of-truth documents are separ
 | [ingest-and-desktop-client.md](./features/ingest-and-desktop-client.md) | `/api/ingest/*` chunked upload pipeline, validation, `comiread-cli.exe` / `comiread-gui.exe` (Qt 6 + miniz), OIDC + PKCE |
 | [branding-and-attribution.md](./features/branding-and-attribution.md) | Mascot Manga logo/icon system, brand-kit outputs, and `Original Project → About Kavita` attribution SSOT |
 | [analytics-and-metrics.md](./features/analytics-and-metrics.md) | Non-blocking buffered analytics collector, daily rollups, permanent totals, unique daily readers, anonymous search terms, and retention cleanup |
+| [landing-and-customize-ui.md](./features/landing-and-customize-ui.md) | Public landing page (`/`), shared Three.js backdrop, dynamic Hero/Carousel/3D bookshelf slots, and Admin Customize UI (`/settings#admin-customize-ui`) |
 
 ### Architecture Decisions (`docs/decisions/`)
 
@@ -37,6 +38,7 @@ See the full index and template at [decisions/README.md](./decisions/README.md).
 
 - [local-development.md](./guides/local-development.md) — Running `dev.cmd`, `server-nest`, `UI/Web`, `client-desktop` (CMake/MSYS2), and test suites.
 - [deployment-and-ops.md](./guides/deployment-and-ops.md) — VPS deployment/rollback (`scripts/deploy-vps.ps1`), Nginx, PM2, Docker Compose, legacy Kavita DB migration, and backups.
+- [documentation-map.md](./guides/documentation-map.md) — Change-Type → SSOT routing map, Fix/Update/Scale rules, anti-bloat guardrails, and `scripts/check-doc-drift.js` workflow.
 
 ### Package-Local Documentation
 

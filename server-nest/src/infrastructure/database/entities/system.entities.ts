@@ -141,6 +141,7 @@ export class RefreshToken {
 }
 
 @Entity('JobQueueItem')
+@Index('IX_JobQueueItem_Queue_Status_RunAtUtc', ['queue', 'status', 'runAtUtc'])
 @Index('IX_JobQueueItem_Status_RunAtUtc', ['status', 'runAtUtc'])
 @Index('IX_JobQueueItem_DedupKey', ['dedupKey'])
 export class JobQueueItem {
@@ -170,6 +171,21 @@ export class JobQueueItem {
 
   @Column({ type: 'text', nullable: true })
   lastError: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  outcome: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  resultJson: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  pendingPayloadJson: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  workerId: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  heartbeatAtUtc: string | null;
 
   @Column({ type: 'text', default: () => "CURRENT_TIMESTAMP" })
   runAtUtc: string;

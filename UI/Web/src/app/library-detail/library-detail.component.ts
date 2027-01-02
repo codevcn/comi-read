@@ -7,14 +7,12 @@ import {
   EventEmitter,
   inject,
   input,
-  OnInit,
-  signal
+  OnInit
 } from '@angular/core';
 import {ActivatedRoute, Router} from '@angular/router';
 import {BulkSelectionService} from '../cards/bulk-selection.service';
 import {SeriesAddedEvent} from '../_models/events/series-added-event';
 import {Library} from '../_models/library/library';
-import {Pagination} from '../_models/pagination';
 import {Series} from '../_models/series';
 import {FilterEvent, SeriesSortField} from '../_models/metadata/series-filter';
 import {ActionFactoryService} from '../_services/action-factory.service';
@@ -28,9 +26,9 @@ import {AddComicToLibraryModalComponent} from './_modals/add-comic-to-library-mo
 import {LibraryService} from '../_services/library.service';
 import {EVENTS, MessageHubService} from '../_services/message-hub.service';
 import {SeriesService} from '../_services/series.service';
+import {SeriesPages} from '../_services/series-pages';
 import {NavService} from '../_services/nav.service';
 import {FilterUtilitiesService} from '../shared/_services/filter-utilities.service';
-import {JumpKey} from '../_models/jumpbar/jump-key';
 import {SeriesRemovedEvent} from '../_models/events/series-removed-event';
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {BulkOperationsComponent} from '../cards/bulk-operations/bulk-operations.component';
@@ -106,9 +104,9 @@ export class LibraryDetailComponent implements OnInit {
     return user.roles.includes(Role.Library) && lib.ownerUserId != null && lib.ownerUserId === user.id;
   });
 
-  series = signal<Series[]>([]);
-  loadingSeries = false;
-  pagination: Pagination = {currentPage: 0, totalPages: 0, totalItems: 0, itemsPerPage: 0};
+  protected readonly pages = new SeriesPages(this.destroyRef);
+  readonly series = this.pages.items;
+  readonly jumpKeys = computed(() => this.jumpbarService.getJumpKeys(this.series(), s => s.sortName));
   actions = computed(() => this.actionFactoryService.getLibraryActions(this.canManageLibraryAction));
   removeFromLibraryActions: ActionItem<Series>[] = [
     {
@@ -139,7 +137,6 @@ export class LibraryDetailComponent implements OnInit {
   filterActive: boolean = false;
   filterActiveCheck!: FilterV2<SeriesFilterField>;
   refresh: EventEmitter<void> = new EventEmitter();
-  jumpKeys = signal<JumpKey[]>([]);
   bulkLoader: boolean = false;
 
   tabs: Array<{title: string, fragment: string, icon: string}> = [
@@ -181,38 +178,9 @@ export class LibraryDetailComponent implements OnInit {
     });
 
     this.hubService.messages$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
-      if (event.event === EVENTS.SeriesAdded) {
-        const seriesAdded = event.payload as SeriesAddedEvent;
-        if (seriesAdded.libraryId !== this.libraryId()) return;
-        if (this.filterUtilityService.isFilterActive(this.filter, this.filterActiveCheck)) {
-          this.loadPageSource.next(true);
-          return;
-        }
-        this.seriesService.getSeries(seriesAdded.seriesId).subscribe(s => {
-          if (this.series().filter(sObj => s.id === sObj.id).length > 0) return;
-          this.series.set([...this.series(), s].sort((s1: Series, s2: Series) => {
-            if (s1.sortName < s2.sortName) return -1;
-            if (s1.sortName > s2.sortName) return 1;
-            return 0;
-          }));
-          this.pagination.totalItems++;
-          this.cdRef.markForCheck();
-          this.refresh.emit();
-        });
-
-
-      } else if (event.event === EVENTS.SeriesRemoved) {
-        const seriesRemoved = event.payload as SeriesRemovedEvent;
-        if (seriesRemoved.libraryId !== this.libraryId()) return;
-        if (this.filterUtilityService.isFilterActive(this.filter, this.filterActiveCheck)) {
-          this.loadPageSource.next(true);
-          return;
-        }
-
-        this.series.set(this.series().filter(s => s.id !== seriesRemoved.seriesId));
-        this.pagination.totalItems--;
-        this.cdRef.markForCheck();
-        this.refresh.emit();
+      if (event.event === EVENTS.SeriesAdded || event.event === EVENTS.SeriesRemoved) {
+        const changed = event.payload as SeriesAddedEvent | SeriesRemovedEvent;
+        if (Number(changed.libraryId) === Number(this.libraryId())) this.loadPageSource.next(true);
       } else if (event.event === EVENTS.NotificationProgress) {
         const progressEvent = event.payload as NotificationProgressEvent;
         if (progressEvent.body.libraryName === this.library().name && progressEvent.eventType === 'ended') {
@@ -238,21 +206,21 @@ export class LibraryDetailComponent implements OnInit {
   }
 
   loadPage() {
-    this.loadingSeries = true;
     this.filterActive = this.filterUtilityService.isFilterActive(this.filter, this.filterActiveCheck);
+    const libraryId = String(this.libraryId());
+    const statements = (this.filter?.statements ?? []).filter(statement =>
+      !(statement.field === SeriesFilterField.Libraries && statement.comparison === FilterComparison.Equal &&
+        String(statement.value) === libraryId));
+    const filter = {
+      ...this.metadataService.createDefaultFilterDto('series'),
+      ...this.filter,
+      statements: [...statements, {field: SeriesFilterField.Libraries, comparison: FilterComparison.Equal, value: libraryId}],
+    };
+    this.pages.reset((page, size) => this.seriesService.getSeriesForLibraryV2(page, size, filter));
     this.cdRef.markForCheck();
-
-    this.seriesService.getSeriesForLibraryV2(undefined, undefined, this.filter)
-      .subscribe(series => {
-        this.series.set([...series.result]);
-        this.pagination = series.pagination;
-        this.loadingSeries = false;
-        this.jumpKeys.set(this.jumpbarService.getJumpKeys(series.result, s => s.sortName));
-        this.cdRef.markForCheck();
-      });
   }
 
-  trackByIdentity = (index: number, item: Series) => `${item.id}_${item.name}_${item.localizedName}_${item.pagesRead}`;
+  trackByIdentity = (index: number, item: Series) => item.id;
 
   protected openAddComicModal(): void {
     const modalRef = this.modalService.open(AddComicToLibraryModalComponent, {

@@ -1,5 +1,6 @@
 import {
   ApplicationConfig,
+  Injectable,
   importProvidersFrom,
   inject,
   isDevMode,
@@ -16,15 +17,16 @@ import {provideHttpClient, withInterceptors} from '@angular/common/http';
 import {provideTransloco, TranslocoConfig, TranslocoService} from "@jsverse/transloco";
 import {environment} from "./environments/environment";
 import {AccountService} from "./app/_services/account.service";
-import {catchError, firstValueFrom, of, switchMap, tap} from "rxjs";
+import {catchError, firstValueFrom, Observable, of, switchMap, tap} from "rxjs";
 import {provideTranslocoLocale} from "@jsverse/transloco-locale";
 import {getSaver, SAVER} from "./app/_providers/saver.provider";
 import {APP_BASE_HREF, PlatformLocation} from "@angular/common";
 import {HttpLoader} from "./httpLoader";
 import {clientInfoInterceptor} from "./app/_interceptors/client-info.interceptor";
 import {
-  PreloadAllModules,
+  PreloadingStrategy,
   provideRouter,
+  Route,
   RouteReuseStrategy,
   TitleStrategy,
   withComponentInputBinding,
@@ -169,6 +171,14 @@ function bootstrapUser() {
   ));
 }
 
+@Injectable({providedIn: 'root'})
+class SignedInRoutePreloading implements PreloadingStrategy {
+  private readonly account = inject(AccountService);
+
+  preload(_route: Route, load: () => Observable<unknown>): Observable<unknown> {
+    return this.account.isLoggedIn() ? load() : of(null);
+  }
+}
 
 bootstrapApplication(AppComponent, {
     providers: [
@@ -183,7 +193,7 @@ bootstrapApplication(AppComponent, {
         ),
         provideRouter(routes,
           withComponentInputBinding(),
-          withPreloading(PreloadAllModules),
+          withPreloading(SignedInRoutePreloading),
           withInMemoryScrolling({scrollPositionRestoration: 'enabled'}),
           withNavigationErrorHandler(routingErrorHandler),
           ),

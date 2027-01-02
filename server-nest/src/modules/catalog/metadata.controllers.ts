@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { In, Repository } from 'typeorm';
 import { PolicyConstants } from '../../common/constants';
 import { paginateArray } from '../../common/pagination';
-import { AgeRating, PersonRole, PublicationStatus } from '../../common/enums';
+import { AgeRating, PersonRole, PublicationStatus, RatingAuthority, ScrobbleProvider } from '../../common/enums';
 import { normalizeSeriesName } from '../../common/path-safety';
 import {
   AppUserChapterRating,
@@ -550,17 +550,51 @@ export class RatingController {
   }
 
   @Get('overall-series')
-  async overallSeries(@Query('seriesId') seriesId: string) {
-    const rows = await this.seriesRatingRepo.find({ where: { seriesId: Number(seriesId), hasBeenRated: true } });
-    const avg = rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : 0;
-    return { averageRating: avg, count: rows.length };
+  async overallSeries(@Req() req: AuthenticatedRequest, @Query('seriesId') seriesId: string) {
+    const id = Number(seriesId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return {
+        averageScore: 0,
+        provider: ScrobbleProvider.Kavita,
+        authority: RatingAuthority.User,
+        providerUrl: null,
+      };
+    }
+    const rows = await this.seriesRatingRepo.find({ where: { seriesId: id, hasBeenRated: true } });
+    const otherRows = rows.filter((r) => r.appUserId !== req.user?.userId && Number(r.rating) > 0);
+    const averageScore = otherRows.length
+      ? Math.round((otherRows.reduce((s, r) => s + Number(r.rating), 0) / otherRows.length) * 20)
+      : 0;
+    return {
+      averageScore,
+      provider: ScrobbleProvider.Kavita,
+      authority: RatingAuthority.User,
+      providerUrl: null,
+    };
   }
 
   @Get('overall-chapter')
-  async overallChapter(@Query('chapterId') chapterId: string) {
-    const rows = await this.chapterRatingRepo.find({ where: { chapterId: Number(chapterId), hasBeenRated: true } });
-    const avg = rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : 0;
-    return { averageRating: avg, count: rows.length };
+  async overallChapter(@Req() req: AuthenticatedRequest, @Query('chapterId') chapterId: string) {
+    const id = Number(chapterId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return {
+        averageScore: 0,
+        provider: ScrobbleProvider.Kavita,
+        authority: RatingAuthority.User,
+        providerUrl: null,
+      };
+    }
+    const rows = await this.chapterRatingRepo.find({ where: { chapterId: id, hasBeenRated: true } });
+    const otherRows = rows.filter((r) => r.appUserId !== req.user?.userId && Number(r.rating) > 0);
+    const averageScore = otherRows.length
+      ? Math.round((otherRows.reduce((s, r) => s + Number(r.rating), 0) / otherRows.length) * 20)
+      : 0;
+    return {
+      averageScore,
+      provider: ScrobbleProvider.Kavita,
+      authority: RatingAuthority.User,
+      providerUrl: null,
+    };
   }
 }
 

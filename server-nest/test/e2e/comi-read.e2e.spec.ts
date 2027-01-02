@@ -14,8 +14,8 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { AnalyticsCollectorService } from '../../src/modules/analytics/analytics-collector.service';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
-import { AgeRating, LibraryType, PersonRole, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
-import { Person, PersonAlias, SeriesMetadata, SeriesMetadataPeople } from '../../src/infrastructure/database/entities';
+import { AgeRating, LibraryType, MangaFormat, PersonRole, ScanOutcome, SideNavStreamType } from '../../src/common/enums';
+import { Chapter, MangaFile, Person, PersonAlias, Series, SeriesMetadata, SeriesMetadataPeople, Volume } from '../../src/infrastructure/database/entities';
 import { JobQueueService } from '../../src/infrastructure/queue/job-queue.service';
 import { SignalRService } from '../../src/infrastructure/realtime/signalr.service';
 import { ScannerService } from '../../src/modules/scanner/scanner.service';
@@ -789,6 +789,81 @@ describe('Comi Read full vertical-slice E2E (T-001 through T-037)', () => {
       .delete(`/api/reading-profile?profileId=${promoted.body.id}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
+  });
+
+  it('keeps global page offsets, refreshes a same-size CBZ replacement and reads saved bookmarks', async () => {
+    const ds = app.get(DataSource);
+    const series = await ds.getRepository(Series).save({
+      libraryId: secretLibId,
+      name: 'Split archive fixture',
+      originalName: 'Split archive fixture',
+      sortName: 'Split archive fixture',
+      normalizedName: 'split archive fixture',
+      normalizedOriginalName: 'split archive fixture',
+      format: MangaFormat.Archive,
+      pages: 304,
+    });
+    const volume = await ds.getRepository(Volume).save({ seriesId: series.id, name: '1' });
+    const chapter = await ds.getRepository(Chapter).save({ volumeId: volume.id, range: '1', pages: 304 });
+    const first = path.join(tmpRoot, 'reader', 'part-2.cbz');
+    const second = path.join(tmpRoot, 'reader', 'part-10.cbz');
+    const portrait = await createPng({ r: 20, g: 40, b: 60 });
+    const landscape = await sharp({ create: { width: 180, height: 120, channels: 3, background: '#abc' } }).png().toBuffer();
+    await createZip(first, Array.from({ length: 302 }, (_, index) => ({
+      name: 'page-' + (302 - index) + '.png',
+      content: portrait,
+    })));
+    await createZip(second, [
+      { name: 'page-10.png', content: portrait },
+      { name: 'page-02.png', content: landscape },
+    ]);
+    const original = await fs.promises.stat(second);
+    await ds.getRepository(MangaFile).insert([
+      { chapterId: chapter.id, filePath: first, format: MangaFormat.Archive, pages: 302 },
+      { chapterId: chapter.id, filePath: second, format: MangaFormat.Archive, pages: 2, bytes: original.size },
+    ]);
+
+    const server = request(app.getHttpServer());
+    const infoUrl = '/api/Reader/chapter-info?chapterId=' + chapter.id + '&includeDimensions=true';
+    const imageUrl = '/api/Reader/image?chapterId=' + chapter.id + '&page=302';
+    await server.post('/api/Reader/progress').set('Authorization', 'Bearer ' + adminToken)
+      .send({ chapterId: chapter.id, volumeId: volume.id, seriesId: series.id, pageNum: 302 }).expect(200);
+    const info = await server.get(infoUrl).set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(info.body.pagesRead).toBe(302);
+    expect(info.body.pageDimensions.slice(-2)).toEqual([
+      { pageNumber: 302, fileName: 'page-02.png', width: 180, height: 120, isWide: true },
+      { pageNumber: 303, fileName: 'page-10.png', width: 120, height: 180, isWide: false },
+    ]);
+    expect(info.body.doublePairs[302]).toBe(302);
+    const image = await server.get(imageUrl).set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(image.body).toEqual(landscape);
+    await server.get(imageUrl).set('Authorization', 'Bearer ' + userToken).expect(403);
+
+    const replacement = path.join(tmpRoot, 'reader', 'replacement.cbz');
+    await createZip(replacement, [
+      { name: 'page-10.png', content: portrait },
+      { name: 'page-20.png', content: landscape },
+    ]);
+    expect((await fs.promises.stat(replacement)).size).toBe(original.size);
+    await fs.promises.rename(replacement, second);
+    await fs.promises.utimes(second, original.atime, original.mtime);
+    const updatedImage = await server.get(imageUrl).set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(updatedImage.body).toEqual(portrait);
+    const updatedInfo = await server.get(infoUrl).set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(updatedInfo.body.pageDimensions.at(-2)).toMatchObject({ pageNumber: 302, fileName: 'page-10.png', isWide: false });
+    expect(updatedInfo.body.doublePairs[302]).toBe(302);
+
+    for (const page of [303, 302]) {
+      await server.post('/api/Reader/bookmark').set('Authorization', 'Bearer ' + adminToken)
+        .send({ chapterId: chapter.id, page }).expect(200);
+    }
+    const bookmarkUrl = '/api/Reader/bookmark-image?seriesId=' + series.id + '&page=0';
+    const bySeries = await server.get(bookmarkUrl).set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(bySeries.body).toEqual(portrait);
+    const byChapter = await server.get('/api/Reader/bookmark-image?chapterId=' + chapter.id + '&page=303')
+      .set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(byChapter.body).toEqual(landscape);
+    await server.get(bookmarkUrl).set('Authorization', 'Bearer ' + userToken).expect(404);
   });
 
   it('T-038: Person lookup, DTO mapping, series/role queries & ColorScape NaN guard', async () => {

@@ -7,10 +7,10 @@
       </a>
 
       <nav class="cr-nav-desktop" [attr.aria-label]="t('nav.primary-aria')">
-        <a href="#pillars" (click)="scrollToSection('pillars', $event)">{{t('nav.discover')}}</a>
-        <a href="#libraries" (click)="scrollToSection('libraries', $event)">{{t('nav.libraries')}}</a>
         <a href="#reading" (click)="scrollToSection('reading', $event)">{{t('nav.reading')}}</a>
         <a href="#upload" (click)="scrollToSection('upload', $event)">{{t('nav.upload')}}</a>
+        <a href="#privacy" (click)="scrollToSection('privacy', $event)">{{t('nav.privacy')}}</a>
+        <a href="#start" (click)="scrollToSection('start', $event)">{{t('nav.start')}}</a>
       </nav>
 
       <div class="cr-header-actions">
@@ -52,10 +52,10 @@
     @if (mobileMenuOpen()) {
       <div class="cr-mobile-drawer">
         <div class="cr-container cr-mobile-drawer-inner">
-          <a href="#pillars" (click)="scrollToSection('pillars', $event)">{{t('nav.discover')}}</a>
-          <a href="#libraries" (click)="scrollToSection('libraries', $event)">{{t('nav.libraries')}}</a>
           <a href="#reading" (click)="scrollToSection('reading', $event)">{{t('nav.reading')}}</a>
           <a href="#upload" (click)="scrollToSection('upload', $event)">{{t('nav.upload')}}</a>
+          <a href="#privacy" (click)="scrollToSection('privacy', $event)">{{t('nav.privacy')}}</a>
+          <a href="#start" (click)="scrollToSection('start', $event)">{{t('nav.start')}}</a>
           <div class="cr-mobile-drawer-actions">
             <a routerLink="/login" class="cr-btn cr-btn-ghost">{{t('nav.sign-in')}}</a>
             @if (registrationEnabled() === true) {
@@ -82,12 +82,12 @@
             <div class="cr-container cr-hero-hud-grid">
               <div class="cr-hero-intro">
                 <h1 class="cr-hero-title">
-                  <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-1')}}</span></span>
-                  <span class="cr-mask-line"><span data-hero-line>{{t('hero.title-line-2')}}</span></span>
+                  <span class="cr-mask-line"><span>{{t('hero.title-line-1')}}</span></span>
+                  <span class="cr-mask-line"><span>{{t('hero.title-line-2')}}</span></span>
                 </h1>
-                <p class="cr-hero-sub" data-hero-item>{{t('hero.subtitle')}}</p>
+                <p class="cr-hero-sub">{{t('hero.subtitle')}}</p>
 
-                <div class="cr-cta-row" data-hero-item>
+                <div class="cr-cta-row">
                   @if (registrationEnabled() === true) {
                     <a routerLink="/registration/register" class="cr-btn cr-btn-primary cr-btn-lg">
                       <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v16m8.001-2A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4-2z"/></svg>
@@ -104,7 +104,7 @@
                   }
                 </div>
 
-                <div class="cr-hero-secondary-links" data-hero-item>
+                <div class="cr-hero-secondary-links">
                   <a href="#upload" class="cr-jump-link" (click)="scrollToSection('upload', $event)">
                     <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
                     <span>{{t('hero.cta-upload-guide')}}</span>
@@ -113,32 +113,34 @@
                 </div>
 
                 @if (registrationEnabled() === false) {
-                  <p class="cr-reg-closed" data-hero-item>
+                  <p class="cr-reg-closed">
                     <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                     <span>{{t('hero.registration-closed')}}</span>
                   </p>
                 }
 
-                <p class="cr-trust-note" data-hero-item>{{t('hero.guide-note')}}</p>
+                <p class="cr-trust-note">{{t('hero.guide-note')}}</p>
               </div>
 
               <!-- Mobile CSS Deck fallback (shown <= 767px when WebGL is unavailable) -->
               <div class="cr-mobile-deck-wrap" [attr.aria-label]="t('hero.deck-aria')">
                 <div class="cr-mobile-deck">
-                  @for (vol of volumes; track vol.id; let idx = $index) {
+                  @for (vol of volumes(); track vol.id; let idx = $index) {
+                    @let volTitle = vol.titleText ?? (vol.titleKey ? t(vol.titleKey) : '');
+                    @let volTag = vol.tagText ?? (vol.tagKey ? t(vol.tagKey) : '');
                     <button
                       type="button"
                       class="cr-mobile-card"
                       [class.is-active]="activeVolumeIndex() === idx"
                       [attr.aria-pressed]="activeVolumeIndex() === idx"
-                      [attr.aria-label]="t(vol.titleKey)"
+                      [attr.aria-label]="volTitle"
                       data-mobile-card
                       (click)="selectVolume(idx)">
-                      <img [src]="vol.image" [alt]="t(vol.titleKey)" width="180" height="270" loading="eager" decoding="async" />
+                      <img [src]="vol.image" [alt]="volTitle" width="180" height="270" loading="eager" decoding="async" />
                       <span class="cr-mobile-card-scrim" aria-hidden="true"></span>
                       <span class="cr-mobile-card-meta">
-                        <span class="cr-format-pill">{{t(vol.tagKey)}}</span>
-                        <strong>{{t(vol.titleKey)}}</strong>
+                        <span class="cr-format-pill">{{volTag}}</span>
+                        <strong>{{volTitle}}</strong>
                       </span>
                     </button>
                   }
@@ -146,7 +148,10 @@
               </div>
 
               <!-- Frosted Glass Reading Panel -->
-              <aside class="cr-sample-glass" data-hero-item [attr.aria-label]="t('hero.sample-heading')">
+              @let currentVol = activeVolume();
+              @let currentTitle = currentVol.titleText ?? (currentVol.titleKey ? t(currentVol.titleKey) : '');
+              @let currentTag = currentVol.tagText ?? (currentVol.tagKey ? t(currentVol.tagKey) : '');
+              <aside class="cr-sample-glass" [attr.aria-label]="t('hero.sample-heading')">
                 <div class="cr-sample-top">
                   <svg class="cr-svg-icon cr-inline-accent" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
                   <span>{{t('hero.reader-chip-label')}}</span>
@@ -154,15 +159,19 @@
 
                 <div class="cr-sample-current" aria-live="polite">
                   <img
-                    [src]="activeVolume().image"
-                    [alt]="t(activeVolume().titleKey)"
+                    [src]="currentVol.image"
+                    [alt]="currentTitle"
                     width="54"
                     height="81"
                     class="cr-sample-thumb" />
                   <div class="cr-sample-copy">
-                    <span class="cr-format-pill">{{t(activeVolume().tagKey)}}</span>
-                    <strong [title]="t(activeVolume().titleKey)">{{t(activeVolume().titleKey)}}</strong>
-                    <span class="cr-sample-page">{{t(activeVolume().pageKey)}} · {{activeVolume().progress}}%</span>
+                    <span class="cr-format-pill">{{currentTag}}</span>
+                    <strong [title]="currentTitle">{{currentTitle}}</strong>
+                    @if (currentVol.pageKey && currentVol.progress !== undefined) {
+                      <span class="cr-sample-page">{{t(currentVol.pageKey)}} · {{currentVol.progress}}%</span>
+                    } @else if (currentVol.pages && currentVol.pages > 0) {
+                      <span class="cr-sample-page">{{currentVol.pages}} {{t('hero.pages-unit')}}</span>
+                    }
                   </div>
                 </div>
 
@@ -170,16 +179,20 @@
                   <span class="cr-sample-bar-fill"></span>
                 </div>
 
-                <div class="cr-sample-thumbs" role="group" [attr.aria-label]="t('hero.deck-aria')">
-                  @for (vol of volumes; track vol.id; let idx = $index) {
+                <div class="cr-sample-thumbs"
+                     role="group"
+                     [attr.aria-label]="t('hero.deck-aria')"
+                     [style.grid-template-columns]="'repeat(' + volumes().length + ', minmax(0, 1fr))'">
+                  @for (vol of volumes(); track vol.id; let idx = $index) {
+                    @let volTitle = vol.titleText ?? (vol.titleKey ? t(vol.titleKey) : '');
                     <button
                       type="button"
                       class="cr-thumb-btn"
                       [class.is-active]="activeVolumeIndex() === idx"
                       [attr.aria-pressed]="activeVolumeIndex() === idx"
-                      [attr.aria-label]="t(vol.titleKey)"
+                      [attr.aria-label]="volTitle"
                       (click)="selectVolume(idx)">
-                      <img [src]="vol.image" [alt]="t(vol.titleKey)" width="60" height="90" loading="eager" decoding="async" />
+                      <img [src]="vol.image" [alt]="volTitle" width="60" height="90" loading="eager" decoding="async" />
                     </button>
                   }
                 </div>
@@ -211,104 +224,13 @@
       </div>
     </section>
 
-    <!-- 2. Three Pillars of the Open Reading & Upload Community -->
-    <section id="pillars" class="cr-section cr-section-band">
-      <div class="cr-container">
-        <div class="cr-section-head" data-reveal>
-          <h2 class="cr-section-title">{{t('pillars.heading')}}</h2>
-          <p class="cr-section-sub">{{t('pillars.subtitle')}}</p>
-        </div>
-        <div class="cr-draw-rule" aria-hidden="true"></div>
+    <!-- 1b. Admin-curated curved cover carousel (hidden when empty) -->
+    <app-landing-cover-carousel />
 
-        <div class="cr-pillars">
-          <article class="cr-pillar" data-reveal>
-            <div class="cr-pillar-icon">
-              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m16 6l4 14M12 6v14M8 8v12M4 4v16"/></svg>
-            </div>
-            <h3>{{t('pillars.community-title')}}</h3>
-            <p>{{t('pillars.community-body')}}</p>
-            <ul class="cr-clean-list">
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.community-point-1')}}</span></li>
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.community-point-2')}}</span></li>
-            </ul>
-          </article>
+    <!-- 1c. Admin-curated interactive 3D book shelf (hidden when empty) -->
+    <app-landing-book-shelf />
 
-          <article class="cr-pillar" data-reveal>
-            <div class="cr-pillar-icon">
-              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></g></svg>
-            </div>
-            <h3>{{t('pillars.personal-title')}}</h3>
-            <p>{{t('pillars.personal-body')}}</p>
-            <ul class="cr-clean-list">
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.personal-point-1')}}</span></li>
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.personal-point-2')}}</span></li>
-            </ul>
-          </article>
-
-          <article class="cr-pillar" data-reveal>
-            <div class="cr-pillar-icon">
-              <svg class="cr-svg-icon" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></g></svg>
-            </div>
-            <h3>{{t('pillars.share-title')}}</h3>
-            <p>{{t('pillars.share-body')}}</p>
-            <ul class="cr-clean-list">
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.share-point-1')}}</span></li>
-              <li><i class="fa-solid fa-check" aria-hidden="true"></i><span>{{t('pillars.share-point-2')}}</span></li>
-            </ul>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Hybrid Libraries: Shared & Personal -->
-    <section id="libraries" class="cr-section">
-      <div class="cr-container">
-        <div class="cr-section-head" data-reveal>
-          <h2 class="cr-section-title">{{t('libraries.heading')}}</h2>
-          <p class="cr-section-sub">{{t('libraries.subtitle')}}</p>
-        </div>
-
-        <div class="cr-ledger" role="table" [attr.aria-label]="t('libraries.heading')" data-reveal>
-          <div class="cr-ledger-row cr-ledger-head" role="row">
-            <div role="columnheader">{{t('libraries.col-item')}}</div>
-            <div role="columnheader">
-              <span class="cr-scope-badge cr-scope-community"><i class="fa-solid fa-users" aria-hidden="true"></i> {{t('libraries.col-community')}}</span>
-              <span class="cr-scope-desc">{{t('libraries.community-desc')}}</span>
-            </div>
-            <div role="columnheader">
-              <span class="cr-scope-badge cr-scope-personal"><i class="fa-solid fa-lock" aria-hidden="true"></i> {{t('libraries.col-personal')}}</span>
-              <span class="cr-scope-desc">{{t('libraries.personal-desc')}}</span>
-            </div>
-          </div>
-
-          <div class="cr-ledger-row" role="row">
-            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-read')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-read-community')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-read-personal')}}</div>
-          </div>
-
-          <div class="cr-ledger-row" role="row">
-            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-source')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-source-community')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-source-personal')}}</div>
-          </div>
-
-          <div class="cr-ledger-row" role="row">
-            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-upload')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-upload-community')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-upload-personal')}}</div>
-          </div>
-
-          <div class="cr-ledger-row" role="row">
-            <div class="cr-ledger-key" role="rowheader">{{t('libraries.row-manage')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-community')">{{t('libraries.row-manage-community')}}</div>
-            <div role="cell" [attr.data-label]="t('libraries.col-personal')">{{t('libraries.row-manage-personal')}}</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. Reading Experience -->
+    <!-- 2. Reading Experience -->
     <section id="reading" class="cr-section cr-section-band">
       <div class="cr-container">
         <div class="cr-section-head" data-reveal>
@@ -380,7 +302,7 @@
       </div>
     </section>
 
-    <!-- 5. Upload From Your Device (The sole Download area, framed as a reader upload helper) -->
+    <!-- 3. Upload From Your Device (The sole Download area, framed as a reader upload helper) -->
     <section id="upload" class="cr-section">
       <div class="cr-container">
         <div class="cr-upload-layout">
@@ -463,7 +385,7 @@
       </div>
     </section>
 
-    <!-- 6. Reader Privacy & Peace of Mind (plain-language commitments, zero tech jargon) -->
+    <!-- 4. Reader Privacy & Peace of Mind (plain-language commitments, zero tech jargon) -->
     <section id="privacy" class="cr-section cr-section-band">
       <div class="cr-container">
         <div class="cr-section-head" data-reveal>
@@ -495,7 +417,7 @@
       </div>
     </section>
 
-    <!-- 7. Start Reading or Uploading -->
+    <!-- 5. Start Reading or Uploading -->
     <section id="start" class="cr-section">
       <div class="cr-container">
         <h2 class="cr-section-title" data-reveal>{{t('start.heading')}}</h2>
@@ -522,7 +444,7 @@
       </div>
     </section>
 
-    <!-- 8. Closing CTA (Reading-first, no duplicate download CTA) -->
+    <!-- 6. Closing CTA (Reading-first, no duplicate download CTA) -->
     <section id="closing" class="cr-closing">
       <div class="cr-container cr-closing-inner" data-reveal>
         <h2>{{t('closing.heading')}}</h2>
@@ -573,7 +495,7 @@
         @if (registrationEnabled() === true) {
           <a routerLink="/registration/register">{{t('nav.register')}}</a>
         }
-        <a href="#libraries" (click)="scrollToSection('libraries', $event)">{{t('footer.link-libraries')}}</a>
+        <a href="#reading" (click)="scrollToSection('reading', $event)">{{t('nav.reading')}}</a>
         <a href="#upload" (click)="scrollToSection('upload', $event)">{{t('footer.link-upload')}}</a>
       </div>
 

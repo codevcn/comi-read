@@ -61,8 +61,14 @@ export class ExternalRatingComponent implements OnInit {
   starColor = this.themeService.getCssVariable('--rating-star-color');
 
   ngOnInit() {
-    this.reviewService.overallRating(this.seriesId(), this.chapterId()).subscribe(r => {
-        this.overallRating.set(r.averageScore);
+    this.reviewService.overallRating(this.seriesId(), this.chapterId()).subscribe({
+      next: r => {
+        const score = Number(r?.averageScore);
+        this.overallRating.set(Number.isFinite(score) && score > 0 ? Math.round(score) : -1);
+      },
+      error: () => {
+        this.overallRating.set(-1);
+      }
     });
   }
 

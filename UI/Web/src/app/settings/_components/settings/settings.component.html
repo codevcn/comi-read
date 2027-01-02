@@ -161,6 +161,16 @@
             }
           }
 
+          @case (SettingsTabId.CustomizeUI) {
+            @if (accountService.hasAdminRole()) {
+              @defer {
+                <div class="scale col-md-12 mb-4">
+                  <app-manage-landing-carousel />
+                </div>
+              }
+            }
+          }
+
           @case (SettingsTabId.OriginalProject) {
             @defer {
               <div class="scale col-md-12 mb-4">

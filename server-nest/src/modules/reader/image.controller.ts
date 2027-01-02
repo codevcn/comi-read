@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import {
+  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -70,13 +71,33 @@ export class ImageController {
   }
 
   @Get('series-cover')
-  async seriesCover(@Req() req: AuthenticatedRequest, @Res() res: Response, @Query('seriesId') seriesId: string) {
-    const id = Number(seriesId);
-    if (!(await this.accessControl.hasAccessToSeries(req.user!.userId, id, req.user))) {
-      throw new ForbiddenException('Access denied');
+  async seriesCover(
+    @Req() req: AuthenticatedRequest, @Res() res: Response,
+    @Query('seriesId') seriesId: string, @Query('width') width?: string,
+  ) {
+    const series = await this.accessControl.findAccessibleSeries(req.user!.userId, Number(seriesId), req.user);
+    if (!series) throw new ForbiddenException('Access denied');
+    const variant = width === '160' ? 160 : width === '320' ? 320 : undefined;
+    if (width !== undefined && variant === undefined) throw new BadRequestException('Unsupported cover width');
+    if (!series.coverImageFileId) throw new NotFoundException('Cover not found');
+    const image = await this.imageFileRepo.findOneBy({ id: series.coverImageFileId });
+    if (!image) throw new NotFoundException('Cover not found');
+    const source = this.storage.resolveCoverPath(image.fileName);
+    const stat = await fsp.stat(source).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') throw new NotFoundException('Cover not found');
+      throw err;
+    });
+
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.setHeader('ETag', `W/"cover-${image.id}-${stat.mtimeMs}-${stat.size}-${variant ?? 'original'}"`);
+    if (req.fresh) {
+      res.status(304).end();
+      return;
     }
-    const s = await this.seriesRepo.findOne({ where: { id } });
-    await this.serveCover(res, s?.coverImageFileId);
+    const target = variant
+      ? await this.imageService.getSeriesCardThumbnail(image.id, source, stat.mtime, variant)
+      : source;
+    res.sendFile(target, { cacheControl: false, lastModified: false });
   }
 
   @Get('volume-cover')

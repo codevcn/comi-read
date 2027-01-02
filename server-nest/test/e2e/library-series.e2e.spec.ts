@@ -5,11 +5,13 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
+import sharp from 'sharp';
 import { Repository } from 'typeorm';
 import { AppModule } from '../../src/app.module';
-import { LibraryType } from '../../src/common/enums';
+import { ImageKind, LibraryType } from '../../src/common/enums';
 import { GlobalExceptionFilter } from '../../src/common/exceptions';
 import {
+  ImageFile,
   LibrarySeries,
   Series,
   SeriesMetadata,
@@ -428,5 +430,49 @@ describe('LibrarySeries (N–N) & Add Comic to Library E2E', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect(stillThere.body.libraryId).toBe(sysLibA);
+  });
+
+  it('pages accessible series in library order and keeps Unicode name filtering', async () => {
+    const expected: number[] = [];
+    for (let index = 0; index < 21; index++) {
+      const series = await seedSeries(sysSharedLib, `Ánh Fixture ${String(index).padStart(2, '0')}`);
+      expected.push(series.id);
+    }
+    await seedSeries(sysLibA, 'Ánh Fixture Private');
+    const query = { statements: [
+      { field: 19, comparison: 0, value: String(sysSharedLib) },
+      { field: 1, comparison: 10, value: 'ÁNH FIXTURE' },
+    ] };
+
+    const first = await request(app.getHttpServer()).post('/api/Series/v2?pageNumber=1&pageSize=20')
+      .set('Authorization', `Bearer ${bobToken}`).send(query).expect(200);
+    const second = await request(app.getHttpServer()).post('/api/Series/v2?pageNumber=2&pageSize=20')
+      .set('Authorization', `Bearer ${bobToken}`).send(query).expect(200);
+    expect(JSON.parse(first.headers.pagination)).toMatchObject({ totalItems: 21, totalPages: 2 });
+    expect(first.body.map((series: Series) => series.id)).toEqual(expected.slice(0, 20));
+    expect(second.body.map((series: Series) => series.id)).toEqual(expected.slice(20));
+  });
+
+  it('serves responsive covers and checks library membership before honoring a cached cover', async () => {
+    const series = await seedSeries(sysLibA, 'Responsive Cover Fixture');
+    const fileName = 'responsive-test.png';
+    await sharp({ create: { width: 400, height: 600, channels: 3, background: '#236661' } })
+      .png().toFile(path.join(configDir, 'covers', fileName));
+    const image = await app.get<Repository<ImageFile>>(getRepositoryToken(ImageFile)).save({ fileName, kind: ImageKind.Series });
+    await app.get<Repository<Series>>(getRepositoryToken(Series)).update(series.id, { coverImageFileId: image.id });
+    await request(app.getHttpServer()).post(`/api/Library/${sysSharedLib}/series`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ seriesId: series.id }).expect(200);
+
+    const url = `/api/Image/series-cover?seriesId=${series.id}&width=160`;
+    const cover = await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${bobToken}`)
+      .expect('Content-Type', /image\/webp/).expect(200);
+    expect((await sharp(cover.body).metadata()).width).toBe(160);
+    expect(cover.headers['cache-control']).toBe('private, no-cache');
+    await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${bobToken}`)
+      .set('If-None-Match', cover.headers.etag).expect(304);
+    await request(app.getHttpServer()).delete(`/api/Library/${sysSharedLib}/series/${series.id}`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${bobToken}`)
+      .set('If-None-Match', cover.headers.etag).expect(403);
   });
 });

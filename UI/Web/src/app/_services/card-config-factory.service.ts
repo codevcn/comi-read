@@ -86,7 +86,7 @@ export class CardConfigFactory {
       selectionType: 'series',
       suppressArchiveWarning: false,
 
-      coverFunc: (s) => this.imageService.getSeriesCoverImage(s.id),
+      coverFunc: (s) => this.imageService.getSeriesCardCover(s.id, s.coverImage),
       titleFunc: (s) => s.name,
       titleRouteFunc: (s) => `/library/${s.libraryId}/series/${s.id}`,
       metaTitleFunc: (s, wrapper) => {
@@ -407,7 +407,7 @@ export class CardConfigFactory {
       selectionType: 'series',
       suppressArchiveWarning: false,
 
-      coverFunc: (s) => this.imageService.getSeriesCoverImage(s.seriesId),
+      coverFunc: (s) => this.imageService.getSeriesCardCover(s.seriesId, s.coverImage),
       titleFunc: (s) => s.seriesName,
       titleRouteFunc: (s) => `/library/${s.libraryId}/series/${s.seriesId}`,
       metaTitleFunc: (s, wrapper) => s.localizedSeriesName || s.seriesName,

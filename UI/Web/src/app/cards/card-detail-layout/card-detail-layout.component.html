@@ -47,7 +47,8 @@
           </div>
         }
 
-        <virtual-scroller [ngClass]="{'empty': items().length === 0 && !isLoading()}" #scroll [items]="items()" [bufferAmount]="bufferAmount" [parentScroll]="parentScroll()!">
+        <virtual-scroller [ngClass]="{'empty': items().length === 0 && !isLoading()}" #scroll [items]="items()" [bufferAmount]="bufferAmount" [parentScroll]="parentScroll()!"
+                          (vsEnd)="onViewportEnd($event.endIndex)">
           <div class="grid row g-0" #container id="card-detail-layout-items-container" [style.grid-template-columns]="gridColumnsTemplate()">
             @for (item of scroll.viewPortItems; track trackItem(i, item); let i = $index) {
               <div class="card col-auto mt-2 mb-2 card-detail-layout-item"
@@ -59,6 +60,13 @@
             }
           </div>
         </virtual-scroller>
+        @if (moreState(); as state) {
+          <div class="d-flex justify-content-center my-3">
+            <button type="button" class="btn btn-outline-secondary" [disabled]="state === 'loading'" (click)="loadMore.emit()">
+              {{ state === 'error' ? t('retry-page') : state === 'loading' ? t('loading-page') : t('load-more') }}
+            </button>
+          </div>
+        }
       </div>
     </div>
 

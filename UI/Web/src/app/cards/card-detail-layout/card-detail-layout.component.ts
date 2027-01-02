@@ -71,6 +71,7 @@ export class CardDetailLayoutComponent<TFilter extends number, TSort extends num
   header = input('');
   isLoading = input(false);
   pagination = input<Pagination | undefined>();
+  moreState = input<'ready' | 'loading' | 'error' | null>(null);
   items = input<any[]>([]);
 
   /**
@@ -106,6 +107,13 @@ export class CardDetailLayoutComponent<TFilter extends number, TSort extends num
 
   itemClicked = output<any>();
   applyFilter = output<FilterEvent>();
+  loadMore = output<void>();
+
+  protected onViewportEnd(endIndex: number): void {
+    if (this.moreState() === 'ready' && endIndex >= this.items().length - 2) {
+      this.loadMore.emit();
+    }
+  }
 
   itemTemplate = contentChild.required<TemplateRef<any>>('cardItem');
   noDataTemplate = contentChild<TemplateRef<any>>('noData');

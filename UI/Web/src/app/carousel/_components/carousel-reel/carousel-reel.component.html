@@ -39,11 +39,15 @@
                             touch-start-prevent-default="false"
                             (swipertoedge)="syncEdges()"
                             (swiperfromedge)="syncEdges()"
+                            (swiperslidechange)="syncSlideWindow()"
+                            (swiperresize)="syncSlideWindow()"
                             (swipertransitionend)="prefetchOnTransitionEnd()"
           >
             @for(item of items(); track trackByIdentity()($index, item); let i = $index;) {
-              <swiper-slide>
-                <ng-container [ngTemplateOutlet]="carouselItemTemplate()" [ngTemplateOutletContext]="{ $implicit: item, idx: i }" />
+              <swiper-slide [class.windowed]="windowed()">
+                @if (renderSlide(i)) {
+                  <ng-container [ngTemplateOutlet]="carouselItemTemplate()" [ngTemplateOutletContext]="{ $implicit: item, idx: i }" />
+                }
               </swiper-slide>
             } @empty {
               @if (alwaysShow()) {

@@ -8,6 +8,7 @@ import { RoleHierarchyAndLibraryOwner1700000000002 } from './migrations/17000000
 import { LibraryIsShared1700000000003 } from './migrations/1700000000003-LibraryIsShared';
 import { AnalyticsMetrics1700000000004 } from './migrations/1700000000004-AnalyticsMetrics';
 import { LibrarySeries1700000000005 } from './migrations/1700000000005-LibrarySeries';
+import { JobQueueOutcomeAndScanIndexes1700000000006 } from './migrations/1700000000006-JobQueueOutcomeAndScanIndexes';
 import { SeedService } from './seed.service';
 
 @Injectable()
@@ -50,12 +51,14 @@ class SqlitePragmaInitializer implements OnModuleInit {
             LibraryIsShared1700000000003,
             AnalyticsMetrics1700000000004,
             LibrarySeries1700000000005,
+            JobQueueOutcomeAndScanIndexes1700000000006,
           ],
           migrationsRun: true,
           migrationsTransactionMode: 'each' as const,
           synchronize: false,
           logging: false,
           prepareDatabase: (db: any) => {
+            db.function('comi_lower', { deterministic: true }, (value: string) => value.toLowerCase());
             db.pragma('foreign_keys = ON');
             db.pragma('busy_timeout = 5000');
             if (config.dbPath !== ':memory:') {

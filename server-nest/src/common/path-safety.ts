@@ -19,6 +19,63 @@ export function normalizePath(p: string): string {
 }
 
 /**
+ * Normalize a path for boundary comparisons and Map/Set keys (case-insensitive on Windows).
+ */
+export function normalizePathForCompare(p: string, caseInsensitive = process.platform === 'win32'): string {
+  const norm = normalizePath(p);
+  return caseInsensitive ? norm.toLowerCase() : norm;
+}
+
+/**
+ * Check whether `candidatePath` is inside `rootDir` on a real path segment boundary
+ * (prevents `/lib2/foo` from matching `/lib`).
+ */
+export function isPathInsideRoot(
+  candidatePath: string,
+  rootDir: string,
+  options: { allowEqual?: boolean; caseInsensitive?: boolean } = {},
+): boolean {
+  const { allowEqual = true, caseInsensitive = process.platform === 'win32' } = options;
+  const target = normalizePathForCompare(candidatePath, caseInsensitive);
+  const root = normalizePathForCompare(rootDir, caseInsensitive);
+  if (!target || !root) return false;
+  if (target === root) return allowEqual;
+  const prefix = root.endsWith('/') ? root : `${root}/`;
+  return target.startsWith(prefix);
+}
+
+/**
+ * Return the longest (most specific) root directory containing `targetPath` on a segment boundary.
+ */
+export function findBestMatchingRoot(targetPath: string, roots: string[]): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const r of roots) {
+    if (!isPathInsideRoot(targetPath, r)) continue;
+    const len = normalizePathForCompare(r).length;
+    if (len > bestLen) {
+      best = r;
+      bestLen = len;
+    }
+  }
+  return best;
+}
+
+/**
+ * Return true if two folder paths are equal or one is nested inside the other.
+ */
+export function areFoldersOverlapping(a: string, b: string): boolean {
+  return isPathInsideRoot(a, b) || isPathInsideRoot(b, a);
+}
+
+/**
+ * Escape SQLite LIKE wildcards (`\`, `%`, `_`) for prefix queries using `ESCAPE '\'`.
+ */
+export function escapeSqlLikePrefix(prefix: string): string {
+  return prefix.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/**
  * Ensure `candidatePath` resolves strictly inside `rootDir` (canonical containment).
  * Rejects path traversal (`..`), null bytes, and symlink escapes outside `rootDir`.
  */

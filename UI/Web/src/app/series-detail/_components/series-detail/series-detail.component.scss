@@ -40,3 +40,35 @@
 .font-size {
   font-size: 0.8rem;
 }
+
+.mobile-series-cover {
+  flex: 0 0 6.75rem;
+  width: 6.75rem;
+  border-radius: 0.45rem;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 575.98px) {
+  .mobile-cover-header {
+    margin-bottom: 0.5rem;
+  }
+
+  .title {
+    font-size: clamp(1.12rem, 4.8vw, 1.38rem);
+    line-height: 1.26;
+    overflow-wrap: break-word;
+  }
+
+  .subtitle {
+    font-size: 0.78rem;
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  :host ::ng-deep app-metadata-detail-row .row,
+  :host ::ng-deep app-metadata-detail-row .d-flex {
+    flex-wrap: wrap;
+    row-gap: 0.2rem;
+  }
+}

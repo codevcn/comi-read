@@ -61,6 +61,7 @@ import {
   ManageMatchedMetadataComponent
 } from "../../../admin/kavita-plus/manage-matched-metadata/manage-matched-metadata.component";
 import {OriginalProjectComponent} from "../../../admin/original-project/original-project.component";
+import {ManageLandingCarouselComponent} from "../../../admin/manage-landing-carousel/manage-landing-carousel.component";
 import {
   ManageScrobbleProvidersComponent
 } from "../../../user-settings/manage-scrobble-providers/manage-scrobble-providers.component";
@@ -79,6 +80,7 @@ import {
     ThemeManagerComponent,
     TranslocoDirective,
     OriginalProjectComponent,
+    ManageLandingCarouselComponent,
     ManageEmailSettingsComponent,
     ManageLibraryComponent,
     ManageMediaSettingsComponent,

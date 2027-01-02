@@ -313,24 +313,34 @@ export class AccessControlService {
     seriesId: number,
     principal?: Partial<AuthenticatedPrincipal>,
   ): Promise<boolean> {
+    return (await this.findAccessibleSeries(userId, seriesId, principal)) !== null;
+  }
+
+  async findAccessibleSeries(
+    userId: number,
+    seriesId: number,
+    principal?: Partial<AuthenticatedPrincipal>,
+  ): Promise<Series | null> {
     const series = await this.seriesRepo.findOne({
       where: { id: seriesId },
       relations: { metadata: true },
     });
-    if (!series) return false;
+    if (!series) return null;
     const isAdmin = principal?.isAdmin ?? (await this.isUserAdmin(userId));
-    if (isAdmin) return true;
+    if (isAdmin) return series;
     const accessibleLibIds = await this.getAccessibleLibraryIds(userId, false);
-    if (accessibleLibIds.length === 0) return false;
+    if (accessibleLibIds.length === 0) return null;
     const link = await this.librarySeriesRepo.findOne({
       where: { seriesId, libraryId: In(accessibleLibIds) },
       select: { libraryId: true },
     });
-    if (!link) return false;
-    const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user) return false;
+    if (!link) return null;
     const rating = series.metadata?.ageRating ?? AgeRating.Unknown;
-    return this.isAgeRatingAllowed(rating, user.ageRestriction, user.ageRestrictionIncludeUnknowns);
+    if (principal?.ageRestriction !== undefined && principal.ageRestrictionIncludeUnknowns !== undefined) {
+      return this.isAgeRatingAllowed(rating, principal.ageRestriction, principal.ageRestrictionIncludeUnknowns) ? series : null;
+    }
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    return user && this.isAgeRatingAllowed(rating, user.ageRestriction, user.ageRestrictionIncludeUnknowns) ? series : null;
   }
 
   async hasAccessToVolume(userId: number, volumeId: number, principal?: Partial<AuthenticatedPrincipal>): Promise<boolean> {

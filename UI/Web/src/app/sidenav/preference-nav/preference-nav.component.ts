@@ -34,6 +34,7 @@ import {KavitaPlusAuditService} from "../../_services/kavitaplus-audit.service";
 export enum SettingsTabId {
 
   // Admin
+  CustomizeUI = 'admin-customize-ui',
   Activity = 'admin-activity',
   General = 'admin-general',
   OpenIDConnect = 'admin-oidc',
@@ -79,6 +80,7 @@ export enum SettingsTabId {
 
 export enum SettingSectionId {
   AccountSection = 'account-section-title',
+  AdminSection = 'admin-section-title',
   ServerSection = 'server-section-title',
   InsightsSection = 'insights-section-title',
   ImportSection = 'import-section-title',
@@ -258,6 +260,12 @@ export class PreferenceNavComponent implements AfterViewInit {
           new SideNavItem(SettingsTabId.Font),
           new SideNavItem(SettingsTabId.Devices),
           new SideNavItem(SettingsTabId.RemapRules, [], undefined, [Role.ReadOnly]),
+        ]
+      },
+      {
+        title: SettingSectionId.AdminSection,
+        children: [
+          new SideNavItem(SettingsTabId.CustomizeUI, [Role.Admin]),
         ]
       },
       {

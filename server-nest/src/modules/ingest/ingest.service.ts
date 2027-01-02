@@ -581,7 +581,10 @@ export class IngestService {
     await this.moveAtomic(assembledPath, finalPath);
     await fsp.rm(sessionDir, { recursive: true, force: true }).catch(() => undefined);
 
-    const job = await this.scanner.enqueueLibraryScan(meta.libraryId, false);
+    const job = await this.scanner.enqueueLibraryScan(meta.libraryId, {
+      force: false,
+      scopedFolders: [path.dirname(finalPath)],
+    });
     this.logger.log(`Ingested ${meta.seriesFolder}/${meta.fileName} (${assembledBytes} bytes) -> library #${meta.libraryId}, scan job #${job.id}`);
 
     return {
@@ -603,10 +606,21 @@ export class IngestService {
   async getJobStatus(jobId: number) {
     const job = await this.jobQueue.getJob(jobId);
     if (!job) throw new NotFoundException('Job not found');
+    let result: Record<string, unknown> | null = null;
+    if (job.resultJson) {
+      try {
+        result = JSON.parse(job.resultJson) as Record<string, unknown>;
+      } catch {
+        result = null;
+      }
+    }
     return {
       id: job.id,
       jobType: job.jobType,
       status: job.status,
+      outcome: job.outcome,
+      result,
+      hasPendingFollowUp: Boolean(job.pendingPayloadJson),
       attempts: job.attempts,
       maxAttempts: job.maxAttempts,
       lastError: job.lastError,

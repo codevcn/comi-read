@@ -10,7 +10,7 @@ import {
   viewChild
 } from '@angular/core';
 import {Router, RouterLink} from '@angular/router';
-import {asyncScheduler, filter, merge, Observable, of, Subject, Subscription, switchMap} from 'rxjs';
+import {asyncScheduler, filter, Observable, of, Subject, Subscription, switchMap} from 'rxjs';
 import {catchError, map, tap, throttleTime} from 'rxjs/operators';
 import {rxResource, takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {CarouselReelComponent, NextPageLoader} from '../../carousel/_components/carousel-reel/carousel-reel.component';
@@ -54,6 +54,7 @@ import {SeriesSortField} from "../../_models/metadata/series-filter";
 import {PaginatedResult} from "../../_models/pagination";
 import {DashboardEmptyStateComponent} from "./dashboard-empty-state/dashboard-empty-state.component";
 import {EmptyStateComponent} from "../../shared/_components/empty-state/empty-state.component";
+import {DashboardStreamViewportDirective} from './dashboard-stream-viewport.directive';
 
 enum StreamId {
   OnDeck,
@@ -84,7 +85,7 @@ const dashboardReloadEvents: string[] = [EVENTS.DashboardUpdate, EVENTS.SeriesAd
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [SideNavCompanionBarComponent, CarouselReelComponent, TranslocoDirective,
     NgTemplateOutlet, LoadingComponent, EntityCardComponent, PromotedIconComponent, DashboardEmptyStateComponent,
-    EmptyStateComponent, RouterLink]
+    EmptyStateComponent, RouterLink, DashboardStreamViewportDirective]
 })
 export class DashboardComponent {
 
@@ -128,9 +129,10 @@ export class DashboardComponent {
   protected streams: Array<DashboardStream> = [];
   protected genre: Genre | undefined;
   private readonly refreshStreamsWithDelay$ = new Subject<void>();
-  private readonly refreshStreamsWithoutDelay$ = new Subject<void>();
 
   private loadSubscription?: Subscription;
+  private readonly requestedStreams = new Set<number>();
+  private readonly streamRequests = new Map<number, Subscription>();
   protected readonly streamData = signal<Record<number, any[]>>({});
 
   private streamCount = signal(0);
@@ -157,12 +159,8 @@ export class DashboardComponent {
     this.loadDashboard();
     this.destroyRef.onDestroy(() => this.loadSubscription?.unsubscribe());
 
-    merge(
-      this.refreshStreamsWithDelay$.pipe(
-        throttleTime(10_000, asyncScheduler, {leading: true, trailing: true})
-      ),
-      this.refreshStreamsWithoutDelay$
-    ).pipe(
+    this.refreshStreamsWithDelay$.pipe(
+      throttleTime(10_000, asyncScheduler, {leading: true, trailing: true}),
       takeUntilDestroyed(this.destroyRef),
       tap(() => {
         this.loadDashboard(true);
@@ -262,18 +260,41 @@ export class DashboardComponent {
         this.streamData.update(items => this.filterRemovedStreams(items, ids));
 
         for (const stream of streams) {
-          subscription.add(this.fetchStreamItems(stream, softRefresh).pipe(
-            this.trackStream(stream.id),
-            tap(items => {
-              this.streamData.update(all => ({...all, [stream.id]: items}));
-              this.cdRef.markForCheck();
-            })).subscribe());
+          if (this.requestedStreams.has(stream.id)) this.loadStream(stream, softRefresh);
+        }
+        for (const id of this.requestedStreams) {
+          if (!ids.has(id)) {
+            this.requestedStreams.delete(id);
+            this.streamRequests.delete(id);
+          }
         }
 
         this.isLoadingDashboard.set(false);
         this.cdRef.markForCheck();
       })).subscribe());
   }
+
+  protected activateStream(stream: DashboardStream): void {
+    if (this.requestedStreams.has(stream.id)) return;
+    this.requestedStreams.add(stream.id);
+    this.loadStream(stream, false);
+  }
+
+  private loadStream(stream: DashboardStream, softRefresh: boolean): void {
+    this.streamRequests.get(stream.id)?.unsubscribe();
+    const request = this.fetchStreamItems(stream, softRefresh).pipe(
+      this.trackStream(stream.id),
+      tap(items => {
+        this.streamData.update(all => ({...all, [stream.id]: items}));
+        this.cdRef.markForCheck();
+      }),
+    ).subscribe();
+    this.streamRequests.set(stream.id, request);
+    this.loadSubscription?.add(request);
+  }
+
+  protected readonly recentlyUpdatedNextPage: NextPageLoader<CardEntity> = (page, size) =>
+    this.seriesService.getRecentlyUpdatedSeries(page, size).pipe(mapPaginatedResult(CardEntityFactory.recentlyUpdatedSeries));
 
   private filterRemovedStreams<T>(record: Record<number, T>, ids: Set<number>): Record<number, T> {
     return Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(Number(id))));
@@ -289,7 +310,7 @@ export class DashboardComponent {
           .pipe(map(d => d.result.map(series => CardEntityFactory.series(series))));
       case StreamType.RecentlyUpdated:
         return this.seriesService.getRecentlyUpdatedSeries(1, 20)
-          .pipe(map(d => d.map(series => CardEntityFactory.recentlyUpdatedSeries(series))));
+          .pipe(map(d => d.result.map(series => CardEntityFactory.recentlyUpdatedSeries(series))));
       case StreamType.SmartFilter:
         return this.filterUtilityService.decodeFilter(s.smartFilterEncoded!).pipe(
           switchMap(filter => {
@@ -339,24 +360,9 @@ export class DashboardComponent {
     this.streamResults.update(results => ({...results, [streamId]: result}));
   }
 
-  reloadStream(streamId: number, onDeck = false) {
-    const index = this.streams.findIndex(s => s.id === streamId);
-    if (index < 0) return;
-    // if (onDeck) {
-    //
-    //   this.refreshStreams$.next();
-    //   this.cdRef.markForCheck();
-    // } else {
-    //   // We can't just patch the streamId anymore since we aren't passing the data back
-    //   //this.streams[index] = {...this.streams[index]};
-    //   const entityMap = new Map<number, any>([data].map(e => [e.id, e]));
-    //   this.bulkSelectionService.patchArray(this.streams[index], data);
-    //   this.cdRef.markForCheck();
-    // }
-
-    // TODO: Need to figure out a better way to refresh just one stream (or patch in the changes into the stream
-    // We can't just patch the streamId anymore since we aren't passing the data back
-    this.refreshStreamsWithoutDelay$.next();
+  reloadStream(streamId: number) {
+    const stream = this.streams.find(s => s.id === streamId);
+    if (stream) this.loadStream(stream, true);
   }
 
   async handleRecentlyAddedChapterClick(item: RecentlyAddedItem) {

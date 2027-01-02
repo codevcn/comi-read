@@ -9,29 +9,38 @@
     }
 
     @for(stream of streams; track stream.id) {
-      @switch (stream.streamType) {
-        @case (StreamType.OnDeck) {
-          <ng-container [ngTemplateOutlet]="onDeck" [ngTemplateOutletContext]="{ stream: stream }" />
+      <div appDashboardStreamViewport (entered)="activateStream(stream)">
+        @if (streamData()[stream.id] === undefined) {
+          <div class="dashboard-stream-placeholder placeholder-glow" aria-hidden="true">
+            <span class="placeholder col-3 rounded"></span>
+          </div>
+        } @else {
+          @switch (stream.streamType) {
+            @case (StreamType.OnDeck) {
+              <ng-container [ngTemplateOutlet]="onDeck" [ngTemplateOutletContext]="{ stream: stream }" />
+            }
+            @case (StreamType.RecentlyUpdated) {
+              <ng-container [ngTemplateOutlet]="recentlyUpdated" [ngTemplateOutletContext]="{ stream: stream }" />
+            }
+            @case (StreamType.NewlyAdded) {
+              <ng-container [ngTemplateOutlet]="newlyUpdated" [ngTemplateOutletContext]="{ stream: stream }" />
+            }
+            @case (StreamType.SmartFilter) {
+              <ng-container [ngTemplateOutlet]="smartFilter" [ngTemplateOutletContext]="{ stream: stream }" />
+            }
+            @case (StreamType.MoreInGenre) {
+              <ng-container [ngTemplateOutlet]="moreInGenre" [ngTemplateOutletContext]="{ stream: stream }" />
+            }
+          }
         }
-        @case (StreamType.RecentlyUpdated) {
-          <ng-container [ngTemplateOutlet]="recentlyUpdated" [ngTemplateOutletContext]="{ stream: stream }" />
-        }
-        @case (StreamType.NewlyAdded) {
-          <ng-container [ngTemplateOutlet]="newlyUpdated" [ngTemplateOutletContext]="{ stream: stream }" />
-        }
-        @case (StreamType.SmartFilter) {
-          <ng-container [ngTemplateOutlet]="smartFilter" [ngTemplateOutletContext]="{ stream: stream }" />
-        }
-        @case (StreamType.MoreInGenre) {
-          <ng-container [ngTemplateOutlet]="moreInGenre" [ngTemplateOutletContext]="{ stream: stream }" />
-        }
-      }
+      </div>
 
 
       <ng-template #smartFilter let-stream: DashboardStream>
         @if(streamData()[stream.id]; as data) {
           <app-carousel-reel
             [items]="data"
+            [windowed]="true"
             [title]="stream.name"
             [nextPageLoader]="smartFilterNextPage(stream)"
             (sectionClick)="handleFilterSectionClick(stream)"
@@ -39,7 +48,7 @@
             <ng-template #carouselItem let-item let-idx>
               @switch (stream.entityType) {
                 @case (FilterEntityType.Series) {
-                  <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id, true)"
+                  <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id)"
                                    (dataChanged)="reloadStream(stream.id)" />
                 }
                 @case (FilterEntityType.ReadingList) {
@@ -63,13 +72,14 @@
         @if(streamData()[stream.id]; as data) {
           <app-carousel-reel
             [items]="data"
+            [windowed]="true"
             [title]="t('on-deck-title')"
             [nextPageLoader]="onDeckNextPage(stream)"
             (sectionClick)="handleSectionClick(StreamId.OnDeck)"
           >
             <ng-template #carouselItem let-item>
-              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id, true)"
-                               (dataChanged)="reloadStream(stream.id, true)" />
+              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id)"
+                               (dataChanged)="reloadStream(stream.id)" />
             </ng-template>
           </app-carousel-reel>
         }
@@ -77,10 +87,11 @@
 
       <ng-template #recentlyUpdated let-stream: DashboardStream>
         @if(streamData()[stream.id]; as data) {
-          <!-- NOTE: We cannot paginate this (backend cannot provide page info) so this would load endlessly -->
           <app-carousel-reel
             [items]="data"
+            [windowed]="true"
             [title]="t('recently-updated-title')"
+            [nextPageLoader]="recentlyUpdatedNextPage"
             (sectionClick)="handleSectionClick(StreamId.RecentlyUpdatedSeries)"
           >
             <ng-template #carouselItem let-item>
@@ -94,12 +105,13 @@
         @if(streamData()[stream.id]; as data) {
           <app-carousel-reel
             [items]="data"
+            [windowed]="true"
             [title]="t('recently-added-title')"
             [nextPageLoader]="onRecentlyAddedNextPage(stream)"
             (sectionClick)="handleSectionClick(StreamId.NewlyAddedSeries)"
           >
             <ng-template #carouselItem let-item>
-              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id, true)"
+              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id)"
                                (dataChanged)="reloadStream(stream.id)" />
             </ng-template>
           </app-carousel-reel>
@@ -110,11 +122,12 @@
         @if(streamData()[stream.id]; as data) {
           <app-carousel-reel
             [items]="data"
+            [windowed]="true"
             [title]="t('more-in-genre-title', {genre: genre?.title})"
             (sectionClick)="handleSectionClick(StreamId.MoreInGenre)"
           >
             <ng-template #carouselItem let-item>
-              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id, true)"
+              <app-entity-card [entity]="item" [config]="seriesConfig()" (reload)="reloadStream(stream.id)"
                                (dataChanged)="reloadStream(stream.id)" />
             </ng-template>
           </app-carousel-reel>
@@ -144,7 +157,7 @@
       </app-empty-state>
     }
 
-    <app-loading [loading]="isLoadingDashboard() || isLoadingStreams()" />
+    <app-loading [loading]="isLoadingDashboard()" />
   </ng-container>
 </div>
 

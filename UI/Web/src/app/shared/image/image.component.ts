@@ -2,23 +2,18 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   ElementRef,
   inject,
   input,
   linkedSignal,
   model,
-  OnInit,
   output,
   Renderer2,
   RendererStyleFlags2,
   viewChild
 } from '@angular/core';
-import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {ImageService} from "../../_services/image.service";
-import {EVENTS, MessageHubService} from "../../_services/message-hub.service";
-import {CoverUpdateEvent} from "../../_models/events/cover-update-event";
 
 /**
  * This is used for images with placeholder fallback.
@@ -30,12 +25,10 @@ import {CoverUpdateEvent} from "../../_models/events/cover-update-event";
     styleUrls: ['./image.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class ImageComponent implements OnInit {
+export class ImageComponent {
 
-  private readonly destroyRef = inject(DestroyRef);
   protected readonly imageService = inject(ImageService);
   private readonly renderer = inject(Renderer2);
-  private readonly hubService = inject(MessageHubService);
 
   /**
    * Source url to load image
@@ -80,12 +73,14 @@ export class ImageComponent implements OnInit {
   /**
    * Set when the image failed to load; reset whenever the url changes
    */
-  protected readonly hasErrored = linkedSignal({source: this.imageUrl, computation: () => false});
+  private readonly resolvedUrl = computed(() => this.processEvents() ? this.imageService.versionedCoverUrl(this.imageUrl()) : this.imageUrl());
+  protected readonly hasErrored = linkedSignal({source: this.resolvedUrl, computation: () => false});
   /**
    * Set once the image has loaded; reset whenever the url changes so the new image fades in
    */
-  protected readonly loaded = linkedSignal({source: this.imageUrl, computation: () => false});
-  protected readonly src = computed(() => this.hasErrored() ? this.errorImage() : this.imageUrl());
+  protected readonly loaded = linkedSignal({source: this.resolvedUrl, computation: () => false});
+  protected readonly src = computed(() => this.hasErrored() ? this.errorImage() : this.resolvedUrl());
+  protected readonly srcset = computed(() => this.imageService.seriesCardSrcset(this.src()));
 
   constructor() {
     effect(() => {
@@ -113,30 +108,6 @@ export class ImageComponent implements OnInit {
       if (classes !== '') {
         const classTokens = classes.split(' ');
         classTokens.forEach(cls => this.renderer.addClass(elem, cls));
-      }
-    });
-  }
-
-  ngOnInit() {
-    this.hubService.messages$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(res => {
-      if (!this.processEvents()) return;
-      if (res.event === EVENTS.CoverUpdate) {
-        const updateEvent = res.payload as CoverUpdateEvent;
-        const url = this.imageUrl();
-        if (url === undefined || url === null || url === '') return;
-        const entityType = this.imageService.getEntityTypeFromUrl(url);
-        if (entityType === updateEvent.entityType) {
-          const tokens = url.split('?')[1].split('&');
-
-          //...seriesId=123&random=
-          let id = tokens[0].replace(entityType + 'Id=', '');
-          if (id.includes('&')) {
-            id = id.split('&')[0];
-          }
-          if (id === (updateEvent.id + '')) {
-            this.imageUrl.set(this.imageService.randomize(url));
-          }
-        }
       }
     });
   }

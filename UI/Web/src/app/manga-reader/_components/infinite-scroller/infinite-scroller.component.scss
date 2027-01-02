@@ -10,9 +10,31 @@
     opacity: 0;
 }
 
-img, .full-width {
-    max-width: 100% !important;
-    //height: auto; // This can cause (rarely) a small line between panels
+img.has-width-override {
+    height: auto;
+    max-width: 100%;
+    max-height: none;
+}
+
+img.fit-height {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100dvh;
+}
+
+img.fit-width {
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+    max-height: none;
+}
+
+img.fit-original {
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
 }
 
 // Workaround for seamlines being inserted in between webtoon panels due to hardware acceleration (https://github.com/Kareadita/Kavita/issues/4865)
@@ -27,6 +49,34 @@ img, .full-width {
     -webkit-transform: translate3d(0, 0, 0);
     -moz-transform: translate3d(0, 0, 0);
     transform: translate3d(0, 0, 0);
+}
+
+img.has-page-size,
+.webtoon-placeholder {
+    aspect-ratio: var(--page-ratio);
+}
+
+.webtoon-placeholder {
+    max-width: 100%;
+    transform: none;
+
+    &.fit-width {
+        width: 100%;
+    }
+
+    &.fit-original {
+        width: var(--page-width);
+        max-width: none;
+    }
+}
+
+img.has-page-size.fit-height,
+.webtoon-placeholder.fit-height {
+    width: min(var(--page-width), calc(100dvh * var(--page-ratio)));
+}
+
+img.has-page-size.fit-original {
+    width: var(--page-width);
 }
 
 @keyframes move-up-down {

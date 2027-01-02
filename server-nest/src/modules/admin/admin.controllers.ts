@@ -52,6 +52,7 @@ import { StorageService } from '../../infrastructure/storage/storage.service';
 import { AccessControlService, AuthenticatedRequest, Public, RequireRoles } from '../auth/auth.guards';
 import { AuthService } from '../auth/auth.service';
 import { FolderWatchService } from '../scanner/folder-watch.service';
+import { SchedulerService } from '../scheduler/scheduler.service';
 
 const SECRET_KEYS = new Set<ServerSettingKey>([
   ServerSettingKey.LicenseKey,
@@ -117,6 +118,7 @@ export class SettingsController {
     @InjectRepository(ServerSetting) private readonly settingRepo: Repository<ServerSetting>,
     @InjectRepository(MetadataSettings) private readonly metaSettingsRepo: Repository<MetadataSettings>,
     private readonly watcher: FolderWatchService,
+    private readonly scheduler: SchedulerService,
   ) {}
 
   private async getSettingMap(): Promise<Map<ServerSettingKey, string>> {
@@ -268,6 +270,9 @@ export class SettingsController {
       }
     }
     await this.watcher.reconcileWatchers();
+    if (body.taskScan !== undefined) {
+      await this.scheduler.reconcileScanSchedule(String(body.taskScan));
+    }
     return this.getSettings();
   }
 

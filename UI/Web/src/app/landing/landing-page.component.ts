@@ -13,13 +13,14 @@ import {
 import {RouterLink} from '@angular/router';
 import {TranslocoDirective, TranslocoService} from '@jsverse/transloco';
 import gsap from 'gsap';
-import {ScrollTrigger} from 'gsap/ScrollTrigger';
+import type {ScrollTrigger} from 'gsap/ScrollTrigger';
 import {SettingsService} from '../admin/settings.service';
 import {NavService} from '../_services/nav.service';
 import {AccountService} from '../_services/account.service';
+import {LandingCarouselService} from '../_services/landing-carousel.service';
 import type {ComiHeroThreeScene} from '../shared/three/hero-three-scene';
-
-gsap.registerPlugin(ScrollTrigger);
+import {LandingCoverCarouselComponent} from './landing-cover-carousel/landing-cover-carousel.component';
+import {LandingBookShelfComponent} from './landing-book-shelf/landing-book-shelf.component';
 
 type LandingLang = 'vi' | 'en';
 type PlatformId = 'windows' | 'macos' | 'linux';
@@ -35,13 +36,16 @@ export interface PlatformDownload {
 }
 
 export interface ShowcaseVolume {
-  id: 'webtoon' | 'manga' | 'novel';
+  id: string;
   image: string;
-  tagKey: string;
-  titleKey: string;
-  metaKey: string;
-  pageKey: string;
-  progress: number;
+  tagKey?: string;
+  tagText?: string;
+  titleKey?: string;
+  titleText?: string;
+  metaKey?: string;
+  pageKey?: string;
+  pages?: number;
+  progress?: number;
 }
 
 export const DESKTOP_CLIENT_VERSION = 'v0.4.2';
@@ -124,7 +128,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 @Component({
   selector: 'app-landing-page',
   standalone: true,
-  imports: [RouterLink, TranslocoDirective],
+  imports: [RouterLink, TranslocoDirective, LandingCoverCarouselComponent, LandingBookShelfComponent],
   templateUrl: './landing-page.component.html',
   styleUrl: './landing-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -134,6 +138,7 @@ export class LandingPageComponent implements OnInit {
   private readonly settingsService = inject(SettingsService);
   private readonly translocoService = inject(TranslocoService);
   private readonly accountService = inject(AccountService);
+  private readonly landingCarouselService = inject(LandingCarouselService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly scrollRoot = viewChild<ElementRef<HTMLElement>>('scrollRoot');
@@ -154,8 +159,18 @@ export class LandingPageComponent implements OnInit {
   readonly scrolled = signal(false);
   readonly webglReady = signal(false);
 
-  readonly volumes = SHOWCASE_VOLUMES;
-  readonly activeVolume = computed(() => this.volumes[this.activeVolumeIndex()]);
+  readonly volumes = signal<ShowcaseVolume[]>(SHOWCASE_VOLUMES);
+  readonly activeVolume = computed(() => {
+    const list = this.volumes();
+    const idx = Math.min(Math.max(0, this.activeVolumeIndex()), Math.max(0, list.length - 1));
+    return list[idx] ?? SHOWCASE_VOLUMES[0];
+  });
+  readonly activeBarScale = computed(() => {
+    const list = this.volumes();
+    const vol = this.activeVolume();
+    if (vol.progress !== undefined) return vol.progress / 100;
+    return list.length > 0 ? (this.activeVolumeIndex() + 1) / list.length : 1;
+  });
   readonly marqueeItems = computed(() => MARQUEE_WORDS[this.activeLang()]);
   readonly footerLetters = ['C', 'O', 'M', 'I', ' ', 'R', 'E', 'A', 'D'] as const;
   readonly spectrumBars = Array.from({length: 18}, (_, i) => ({
@@ -166,6 +181,9 @@ export class LandingPageComponent implements OnInit {
   }));
 
   private mm?: gsap.MatchMedia;
+  private mainResizeObserver?: ResizeObserver;
+  private scrollRefreshTimer?: ReturnType<typeof setTimeout>;
+  private lastMainHeight = 0;
   private threeScene?: ComiHeroThreeScene;
   private footerPointerCleanup?: () => void;
   private wordmarkPulseCall?: gsap.core.Tween;
@@ -190,15 +208,24 @@ export class LandingPageComponent implements OnInit {
       const rootEl = this.scrollRoot()?.nativeElement;
       if (!rootEl || this.motionInitialized || this.destroyed) return;
       this.motionInitialized = true;
-      requestAnimationFrame(() => {
-        if (!this.destroyed && rootEl.isConnected) {
-          this.setupMotion();
-        }
-      });
+      // Give the translated hero a frame to paint before loading scroll effects.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (this.destroyed || !rootEl.isConnected) return;
+        void import('gsap/ScrollTrigger').then(({ScrollTrigger}) => {
+          if (this.destroyed || !rootEl.isConnected) return;
+          gsap.registerPlugin(ScrollTrigger);
+          this.setupMotion(rootEl, ScrollTrigger);
+        }, () => {
+          // The landing page remains usable with its static styles.
+        });
+      }));
     });
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      clearTimeout(this.scrollRefreshTimer);
+      this.mainResizeObserver?.disconnect();
+      this.mainResizeObserver = undefined;
       this.stopWordmarkAutoPulse();
       this.footerPointerCleanup?.();
       this.destroyThreeScene();
@@ -212,6 +239,32 @@ export class LandingPageComponent implements OnInit {
     this.settingsService.getRegistrationStatus().subscribe({
       next: status => this.registrationEnabled.set(Boolean(status.enabled)),
       error: () => this.registrationEnabled.set(false),
+    });
+
+    this.landingCarouselService.getPublicHeroItems().subscribe({
+      next: res => {
+        const items = Array.isArray(res?.items) ? res.items : [];
+        if (items.length === 0) return;
+        const mapped: ShowcaseVolume[] = items.map(item => ({
+          id: `hero-${item.seriesId}`,
+          image: item.coverUrl,
+          tagText: item.formatLabel,
+          titleText: item.name,
+          pages: item.pages,
+        }));
+        this.volumes.set(mapped);
+        const clampedIdx = Math.min(this.activeVolumeIndex(), mapped.length - 1);
+        this.activeVolumeIndex.set(clampedIdx);
+        this.threeScene?.setCoverUrls(mapped.map(v => v.image));
+        this.threeScene?.setActiveVolume(clampedIdx);
+        const barFill = this.scrollRoot()?.nativeElement.querySelector<HTMLElement>('.cr-sample-bar-fill');
+        if (barFill) {
+          gsap.set(barFill, {scaleX: this.activeBarScale(), transformOrigin: 'left center'});
+        }
+      },
+      error: () => {
+        // Keep bundled fallback showcase volumes if API is unavailable
+      },
     });
   }
 
@@ -258,7 +311,7 @@ export class LandingPageComponent implements OnInit {
     const barFill = root.querySelector<HTMLElement>('.cr-sample-bar-fill');
     if (barFill) {
       gsap.to(barFill, {
-        scaleX: this.volumes[index].progress / 100,
+        scaleX: this.activeBarScale(),
         duration: this.prefersReducedMotion() ? 0 : 0.45,
         ease: 'power3.out',
         overwrite: 'auto',
@@ -331,7 +384,7 @@ export class LandingPageComponent implements OnInit {
       if (token !== this.threeMountToken || this.destroyed || !host.isConnected) return;
       this.threeScene?.dispose();
       this.threeScene = new mod.ComiHeroThreeScene(host, {
-        coverUrls: this.volumes.map(v => v.image),
+        coverUrls: this.volumes().map(v => v.image),
         initialActiveIndex: this.activeVolumeIndex(),
         quality,
       });
@@ -420,10 +473,7 @@ export class LandingPageComponent implements OnInit {
     return userDisabled || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  private setupMotion(): void {
-    const root = this.scrollRoot()?.nativeElement;
-    if (!root) return;
-
+  private setupMotion(root: HTMLElement, scrollTrigger: typeof ScrollTrigger): void {
     this.mm = gsap.matchMedia();
     const userNoMotion = this.accountService.userPreferences()?.noTransitions ?? false;
 
@@ -440,14 +490,14 @@ export class LandingPageComponent implements OnInit {
 
         const barFill = root.querySelector<HTMLElement>('.cr-sample-bar-fill');
         if (barFill) {
-          gsap.set(barFill, {scaleX: this.volumes[this.activeVolumeIndex()].progress / 100, transformOrigin: 'left center'});
+          gsap.set(barFill, {scaleX: this.activeBarScale(), transformOrigin: 'left center'});
         }
 
         if (reduceMotion || userNoMotion) {
           this.stopWordmarkAutoPulse();
           this.destroyThreeScene();
           this.resetHeroPresentation();
-          gsap.set('[data-hero-line], [data-hero-item], [data-reveal], .cr-draw-rule, [data-footer-col], .cr-wm-char, .cr-footer-curtain-rule', {
+          gsap.set('[data-reveal], .cr-draw-rule, [data-footer-col], .cr-wm-char, .cr-footer-curtain-rule', {
             autoAlpha: 1,
             clearProps: 'transform,clipPath',
           });
@@ -473,33 +523,6 @@ export class LandingPageComponent implements OnInit {
           });
         }
 
-        // Hero entrance choreography (never blocks visibility waiting on WebGL)
-        const heroTl = gsap.timeline({defaults: {ease: 'power4.out'}});
-        const heroLines = root.querySelectorAll('[data-hero-line]');
-        const heroItems = root.querySelectorAll('[data-hero-item]');
-        if (heroLines.length) {
-          heroTl.from(heroLines, {
-            yPercent: 108,
-            autoAlpha: 0,
-            duration: isMobile ? 0.48 : 0.72,
-            stagger: 0.08,
-            clearProps: 'transform,opacity,visibility',
-          });
-        }
-        if (heroItems.length) {
-          heroTl.from(
-            heroItems,
-            {
-              y: isMobile ? 12 : 18,
-              autoAlpha: 0,
-              duration: isMobile ? 0.36 : 0.56,
-              stagger: 0.06,
-              clearProps: 'transform,opacity,visibility',
-            },
-            '-=0.38'
-          );
-        }
-
         // Desktop / Tablet: Three.js 3D reading room + Pinned 3-phase Scroll Storytelling
         if (isDesktop || isTablet) {
           this.applyHeroPresentation(0);
@@ -507,7 +530,7 @@ export class LandingPageComponent implements OnInit {
 
           const storyEl = root.querySelector<HTMLElement>('.cr-hero-story');
           if (storyEl) {
-            ScrollTrigger.create({
+            scrollTrigger.create({
               trigger: storyEl,
               scroller: root,
               start: 'top top',
@@ -523,7 +546,7 @@ export class LandingPageComponent implements OnInit {
 
           const storyEl = root.querySelector<HTMLElement>('.cr-hero-story');
           if (storyEl) {
-            ScrollTrigger.create({
+            scrollTrigger.create({
               trigger: storyEl,
               scroller: root,
               start: 'top top',
@@ -540,19 +563,7 @@ export class LandingPageComponent implements OnInit {
             });
           }
 
-          // Keep CSS fanned deck initialized purely as fallback if WebGL is unavailable
-          const mCards = Array.from(root.querySelectorAll<HTMLElement>('[data-mobile-card]'));
-          const activeIdx = this.activeVolumeIndex();
-          mCards.forEach((card, i) => {
-            const delta = i - activeIdx;
-            const x = delta === 0 ? 0 : delta === -1 || delta === 2 ? -76 : 76;
-            const y = delta === 0 ? 0 : 18;
-            const rotation = delta === 0 ? 0 : delta === -1 || delta === 2 ? -9.5 : 9.5;
-            const scale = delta === 0 ? 1 : 0.86;
-            const zIndex = delta === 0 ? 3 : delta === -1 || delta === 2 ? 2 : 1;
-            gsap.set(card, {zIndex, autoAlpha: 0, x: 0, y: 28, rotation: 0, scale: 0.88});
-            heroTl.to(card, {autoAlpha: 1, x, y, rotation, scale, duration: 0.55, ease: 'back.out(1.25)'}, 0.16);
-          });
+          this.animateMobileDeck(this.activeVolumeIndex(), true);
         }
 
         // Counter-scrolling kinetic reading marquee band
@@ -612,10 +623,12 @@ export class LandingPageComponent implements OnInit {
         });
 
         // Batch section reveals
-        const revealEls = root.querySelectorAll('[data-reveal]');
+        const viewportBottom = root.getBoundingClientRect().bottom;
+        const revealEls = Array.from(root.querySelectorAll('[data-reveal]'))
+          .filter(el => el.getBoundingClientRect().top >= viewportBottom);
         if (revealEls.length) {
           gsap.set(revealEls, {autoAlpha: 0, y: isMobile ? 14 : isTablet ? 20 : 26});
-          ScrollTrigger.batch(revealEls, {
+          scrollTrigger.batch(revealEls, {
             scroller: root,
             start: isMobile ? 'top 93%' : 'top 86%',
             once: true,
@@ -778,7 +791,31 @@ export class LandingPageComponent implements OnInit {
       root
     );
 
-    requestAnimationFrame(() => ScrollTrigger.refresh());
+    this.observeMainHeightForScrollTrigger(root, scrollTrigger);
+    requestAnimationFrame(() => {
+      if (!this.destroyed) scrollTrigger.refresh();
+    });
+  }
+
+  private observeMainHeightForScrollTrigger(root: HTMLElement, scrollTrigger: typeof ScrollTrigger): void {
+    this.mainResizeObserver?.disconnect();
+    const mainEl = root.querySelector<HTMLElement>('.cr-landing-main');
+    if (!mainEl || typeof ResizeObserver === 'undefined') return;
+
+    this.lastMainHeight = mainEl.scrollHeight;
+    this.mainResizeObserver = new ResizeObserver(() => {
+      if (this.destroyed) return;
+      const nextHeight = mainEl.scrollHeight;
+      if (Math.abs(nextHeight - this.lastMainHeight) < 2) return;
+      this.lastMainHeight = nextHeight;
+      clearTimeout(this.scrollRefreshTimer);
+      this.scrollRefreshTimer = setTimeout(() => {
+        if (!this.destroyed) {
+          scrollTrigger.refresh();
+        }
+      }, 120);
+    });
+    this.mainResizeObserver.observe(mainEl);
   }
 
   private killHoverTweens(el: HTMLElement): void {

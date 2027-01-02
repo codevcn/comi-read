@@ -19,7 +19,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { In, Repository } from 'typeorm';
 import { Headers, ParserConstants, PolicyConstants } from '../../common/constants';
-import { AgeRating, DashboardStreamType, PersonRole, PublicationStatus, RelationKind, SideNavStreamType } from '../../common/enums';
+import { AgeRating, DashboardStreamType, PersonRole, RelationKind, SideNavStreamType } from '../../common/enums';
 import { normalizeSeriesName } from '../../common/path-safety';
 import {
   AppUserAnnotation,
@@ -45,6 +45,7 @@ import {
 } from '../../infrastructure/database/entities';
 import { AccessControlService, AuthenticatedRequest, RequireRoles } from '../auth/auth.guards';
 import { ScannerService } from '../scanner/scanner.service';
+import { filterSeriesPage, scopeSeriesPage } from './series-page-query';
 
 function parseOptionalNonNegInt(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === '') return 0;
@@ -307,6 +308,33 @@ export class SeriesController {
     return map;
   }
 
+  private async createSeriesPage(req: AuthenticatedRequest) {
+    const principal = req.user!;
+    const allowedLibraryIds = await this.accessControl.getAccessibleLibraryIds(principal.userId, principal.isAdmin);
+    const query = this.seriesRepo.createQueryBuilder('s')
+      .leftJoin('s.metadata', 'm')
+      .leftJoinAndSelect('s.library', 'library');
+    scopeSeriesPage(query, allowedLibraryIds, principal);
+    return { query, allowedLibraryIds };
+  }
+
+  private async getPageDtos(
+    req: AuthenticatedRequest, paged: Series[], allowedLibraryIds: number[], preferredLibraryIds: number[] = [],
+  ) {
+    const principal = req.user!;
+    const [progress, libraries] = await Promise.all([
+      this.getProgressMap(principal.userId, paged.map(s => s.id)),
+      this.accessControl.resolveEffectiveLibraryMap(principal.userId, paged, {
+        isAdmin: principal.isAdmin, allowedLibraryIds, preferredLibraryIds,
+      }),
+    ]);
+    return paged.map(s => {
+      const library = libraries.get(s.id);
+      return this.toSeriesDto(s, progress.get(s.id) ?? 0, library?.libraryName ?? s.library?.name ?? '',
+        library?.libraryId, library?.isVirtualLink ?? false);
+    });
+  }
+
   @Post('all-v2')
   @HttpCode(200)
   async getAllV2(
@@ -316,59 +344,14 @@ export class SeriesController {
     @Query('pageSize') pageSize = '20',
     @Body() body?: Record<string, any>,
   ) {
-    const page = Math.max(1, Number(pageNumber) || 1);
-    const size = Math.max(1, Math.min(200, Number(pageSize) || 20));
-    const { series: authorized, membership } = await this.getAuthorizedSeriesWithMembership(req);
-    let series = authorized;
-
-    // Apply basic filter statements if provided
-    let preferredLibraryIds: number[] = [];
-    const statements: Array<{ field: number; comparison: number; value: string }> = body?.statements ?? [];
-    for (const st of statements) {
-      const val = String(st.value ?? '').trim().toLowerCase();
-      if (!val) continue;
-      if (st.field === 1 /* SeriesName */) {
-        series = series.filter((s) => s.name.toLowerCase().includes(val) || s.localizedName.toLowerCase().includes(val));
-      } else if (st.field === 19 /* Libraries */) {
-        const ids = val.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
-        if (ids.length > 0) preferredLibraryIds = ids;
-        series = series.filter((s) => {
-          const libSet = membership.get(s.id);
-          return ids.some((id) => Boolean(libSet?.has(id)));
-        });
-      } else if (st.field === 11 /* AgeRating */) {
-        const ratings = val.split(',').map(Number);
-        series = series.filter((s) => ratings.includes(s.metadata?.ageRating ?? AgeRating.Unknown));
-      } else if (st.field === 12 /* PublicationStatus */) {
-        const statuses = val.split(',').map(Number);
-        series = series.filter((s) => statuses.includes(s.metadata?.publicationStatus ?? PublicationStatus.OnGoing));
-      } else if (st.field === 6 /* Genres */) {
-        const gIds = val.split(',').map(Number);
-        series = series.filter((s) => (s.metadata?.genres ?? []).some((g) => gIds.includes(g.id)));
-      } else if (st.field === 17 /* Tags */) {
-        const tIds = val.split(',').map(Number);
-        series = series.filter((s) => (s.metadata?.tags ?? []).some((t) => tIds.includes(t.id)));
-      } else if (st.field === 18 /* Formats */) {
-        const fmts = val.split(',').map(Number);
-        series = series.filter((s) => fmts.includes(s.format));
-      }
-    }
-
-    const total = series.length;
-    const paged = series.slice((page - 1) * size, page * size);
-    const [progMap, effMap] = await Promise.all([
-      this.getProgressMap(req.user!.userId, paged.map((s) => s.id)),
-      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, {
-        isAdmin: req.user!.isAdmin,
-        preferredLibraryIds,
-        membership,
-      }),
-    ]);
+    const page = Math.max(1, Math.trunc(Number(pageNumber)) || 1);
+    const size = Math.max(1, Math.min(200, Math.trunc(Number(pageSize)) || 20));
+    const { query, allowedLibraryIds } = await this.createSeriesPage(req);
+    const preferredLibraryIds = filterSeriesPage(query, Array.isArray(body?.statements) ? body.statements : [], allowedLibraryIds);
+    const [paged, total] = await query.orderBy('s.sortName', 'ASC').addOrderBy('s.id', 'ASC')
+      .limit(size).offset((page - 1) * size).getManyAndCount();
     setPaginationHeader(res, page, size, total);
-    return paged.map((s) => {
-      const eff = effMap.get(s.id);
-      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
-    });
+    return this.getPageDtos(req, paged, allowedLibraryIds, preferredLibraryIds);
   }
 
   @Post('v2')
@@ -391,21 +374,14 @@ export class SeriesController {
     @Query('pageNumber') pageNumber = '1',
     @Query('pageSize') pageSize = '20',
   ) {
-    const page = Math.max(1, Number(pageNumber) || 1);
-    const size = Math.max(1, Math.min(100, Number(pageSize) || 20));
-    const list = (await this.getAuthorizedSeries(req))
-      .filter((s) => s.library?.includeInDashboard !== false)
-      .sort((a, b) => b.createdUtc.localeCompare(a.createdUtc));
-    const paged = list.slice((page - 1) * size, page * size);
-    const [progMap, effMap] = await Promise.all([
-      this.getProgressMap(req.user!.userId, paged.map((s) => s.id)),
-      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin }),
-    ]);
-    setPaginationHeader(res, page, size, list.length);
-    return paged.map((s) => {
-      const eff = effMap.get(s.id);
-      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
-    });
+    const page = Math.max(1, Math.trunc(Number(pageNumber)) || 1);
+    const size = Math.max(1, Math.min(100, Math.trunc(Number(pageSize)) || 20));
+    const { query, allowedLibraryIds } = await this.createSeriesPage(req);
+    const [paged, total] = await query.andWhere('COALESCE(library.includeInDashboard, 1) <> 0')
+      .orderBy('s.createdUtc', 'DESC').addOrderBy('s.sortName', 'ASC').addOrderBy('s.id', 'ASC')
+      .limit(size).offset((page - 1) * size).getManyAndCount();
+    setPaginationHeader(res, page, size, total);
+    return this.getPageDtos(req, paged, allowedLibraryIds);
   }
 
   @Post('recently-updated-series')
@@ -416,36 +392,49 @@ export class SeriesController {
     @Query('pageNumber') pageNumber = '1',
     @Query('pageSize') pageSize = '20',
   ) {
-    const page = Math.max(1, Number(pageNumber) || 1);
-    const size = Math.max(1, Math.min(100, Number(pageSize) || 20));
-    const list = (await this.getAuthorizedSeries(req))
-      .filter((s) => s.library?.includeInDashboard !== false)
-      .sort((a, b) => b.lastChapterAddedUtc.localeCompare(a.lastChapterAddedUtc));
-    const paged = list.slice((page - 1) * size, page * size);
-    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin });
-    setPaginationHeader(res, page, size, list.length);
-    // UI SeriesService.getRecentlyUpdatedSeries expects SeriesGroup[]
-    const out = [];
-    for (const s of paged) {
-      const eff = effMap.get(s.id);
-      const vol = await this.volumeRepo.findOne({ where: { seriesId: s.id }, relations: { chapters: true }, order: { minNumber: 'DESC' } });
-      const ch = vol?.chapters?.[0];
-      out.push({
+    const page = Math.max(1, Math.trunc(Number(pageNumber)) || 1);
+    const size = Math.max(1, Math.min(100, Math.trunc(Number(pageSize)) || 20));
+    const { query, allowedLibraryIds } = await this.createSeriesPage(req);
+    const [paged, total] = await query.andWhere('COALESCE(library.includeInDashboard, 1) <> 0')
+      .orderBy('s.lastChapterAddedUtc', 'DESC').addOrderBy('s.sortName', 'ASC').addOrderBy('s.id', 'ASC')
+      .limit(size).offset((page - 1) * size).getManyAndCount();
+    setPaginationHeader(res, page, size, total);
+    if (!paged.length) return [];
+
+    const [libraries, latest] = await Promise.all([
+      this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin, allowedLibraryIds }),
+      this.volumeRepo.createQueryBuilder('v')
+        .leftJoin(Chapter, 'c', 'c.id = (SELECT MIN(firstChapter.id) FROM Chapter firstChapter WHERE firstChapter.volumeId = v.id)')
+        .select('v.seriesId', 'seriesId')
+        .addSelect('v.id', 'volumeId')
+        .addSelect('c.id', 'chapterId')
+        .addSelect('c.titleName', 'titleName')
+        .addSelect('c.range', 'range')
+        .addSelect('(SELECT COUNT(*) FROM Chapter chapterCount WHERE chapterCount.volumeId = v.id)', 'count')
+        .where('v.seriesId IN (:...seriesIds)', { seriesIds: paged.map(s => s.id) })
+        .andWhere('v.id = (SELECT candidate.id FROM Volume candidate WHERE candidate.seriesId = v.seriesId ORDER BY candidate.minNumber DESC, candidate.id ASC LIMIT 1)')
+        .getRawMany<{ seriesId: number; volumeId: number; chapterId: number | null; titleName: string | null; range: string | null; count: number }>(),
+    ]);
+    const latestBySeries = new Map(latest.map(item => [item.seriesId, item]));
+    return paged.map(s => {
+      const library = libraries.get(s.id);
+      const item = latestBySeries.get(s.id);
+      return {
         id: s.id,
         seriesId: s.id,
         seriesName: s.name,
         localizedSeriesName: s.localizedName || s.name,
         created: s.lastChapterAddedUtc || s.created,
-        title: ch?.titleName || ch?.range || s.name,
-        libraryId: eff?.libraryId ?? s.libraryId,
-        libraryType: eff?.libraryType ?? s.library?.type ?? 0,
-        volumeId: vol?.id ?? 0,
-        chapterId: ch?.id ?? 0,
+        title: item?.titleName || item?.range || s.name,
+        libraryId: library?.libraryId ?? s.libraryId,
+        libraryType: library?.libraryType ?? s.library?.type ?? 0,
+        volumeId: item?.volumeId ?? 0,
+        chapterId: item?.chapterId ?? 0,
         format: s.format,
-        count: vol?.chapters?.length ?? 1,
-      });
-    }
-    return out;
+        count: item?.count ?? 1,
+        coverImage: s.coverImageFileId ? `series-${s.id}` : null,
+      };
+    });
   }
 
   @Post('on-deck')
@@ -456,25 +445,19 @@ export class SeriesController {
     @Query('pageNumber') pageNumber = '1',
     @Query('pageSize') pageSize = '20',
   ) {
-    const page = Math.max(1, Number(pageNumber) || 1);
-    const size = Math.max(1, Math.min(100, Number(pageSize) || 20));
-    const removals = new Set(
-      (await this.onDeckRemovalRepo.find({ where: { appUserId: req.user!.userId } })).map((r) => r.seriesId),
-    );
-    const list = await this.getAuthorizedSeries(req);
-    const progMap = await this.getProgressMap(req.user!.userId, list.map((s) => s.id));
-    const inProgress = list.filter((s) => {
-      if (removals.has(s.id)) return false;
-      const read = progMap.get(s.id) ?? 0;
-      return read > 0 && read < s.pages;
-    });
-    const paged = inProgress.slice((page - 1) * size, page * size);
-    const effMap = await this.accessControl.resolveEffectiveLibraryMap(req.user!.userId, paged, { isAdmin: req.user!.isAdmin });
-    setPaginationHeader(res, page, size, inProgress.length);
-    return paged.map((s) => {
-      const eff = effMap.get(s.id);
-      return this.toSeriesDto(s, progMap.get(s.id) ?? 0, eff?.libraryName ?? s.library?.name ?? '', eff?.libraryId, eff?.isVirtualLink ?? false);
-    });
+    const page = Math.max(1, Math.trunc(Number(pageNumber)) || 1);
+    const size = Math.max(1, Math.min(100, Math.trunc(Number(pageSize)) || 20));
+    const { query, allowedLibraryIds } = await this.createSeriesPage(req);
+    const [paged, total] = await query
+      .innerJoin(q => q.select('p.seriesId', 'seriesId').addSelect('SUM(p.pagesRead)', 'pagesRead')
+        .from(AppUserProgress, 'p').where('p.appUserId = :progressUserId').groupBy('p.seriesId'),
+      'progress', 'progress.seriesId = s.id AND progress.pagesRead > 0 AND progress.pagesRead < s.pages')
+      .andWhere('NOT EXISTS (SELECT 1 FROM AppUserOnDeckRemoval removal WHERE removal.seriesId = s.id AND removal.appUserId = :progressUserId)')
+      .setParameter('progressUserId', req.user!.userId)
+      .orderBy('s.sortName', 'ASC').addOrderBy('s.id', 'ASC')
+      .limit(size).offset((page - 1) * size).getManyAndCount();
+    setPaginationHeader(res, page, size, total);
+    return this.getPageDtos(req, paged, allowedLibraryIds);
   }
 
   @Post('remove-from-on-deck')

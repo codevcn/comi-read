@@ -39,7 +39,7 @@ For full capability specs, see [docs/features/](docs/README.md#feature-specifica
 comi-read/
 ├── server-nest/          # NestJS 11 backend, worker entrypoint & Jest tests (package version: 0.9.2-2)
 ├── UI/Web/               # Angular 22 web client (local notes: UI/Web/README.md)
-├── client-desktop/       # C++20 Qt 6 + vendored miniz core, CLI & GUI (unified SemVer: 0.4.0; client-desktop/README.md)
+├── client-desktop/       # C++20 Qt 6 + vendored miniz core, CLI & GUI (unified SemVer: 0.4.2; client-desktop/README.md)
 ├── brand-kit/            # Mascot Manga master logo, SVGs, favicons & ICOs (brand-kit/README.md)
 ├── contracts/upstream/   # Immutable Kavita v0.9.2.2 OpenAPI snapshot & parity manifest
 ├── deploy/vps/           # PM2 ecosystem, Nginx reverse-proxy template & VPS setup script
@@ -127,11 +127,11 @@ Build and package (PowerShell, repo root):
 # Portable onedir folder -> dist/comi-read-client/
 .\scripts\package-client-win.ps1
 
-# Single Inno Setup 6 Windows installer -> dist/installer/ComiRead-Setup-0.4.0.exe
+# Single Inno Setup 6 Windows installer -> dist/installer/ComiRead-Setup-0.4.2.exe
 .\scripts\package-client-win.ps1 -BuildInstaller
 ```
 
-Outputs `dist/comi-read-client/` (binaries, Qt/MinGW DLLs, `client-desktop/README.md`, `app-icon.ico`, and bundled licenses) and optionally `dist/installer/ComiRead-Setup-0.4.0.exe` (installs both CLI & GUI, adds install dir to `PATH` by default). See [client-desktop/README.md](client-desktop/README.md) and [docs/features/ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) for usage, AI-agent workflow, API contracts, and safety limits.
+Outputs `dist/comi-read-client/` (binaries, Qt/MinGW DLLs, `client-desktop/README.md`, `app-icon.ico`, and bundled licenses) and optionally `dist/installer/ComiRead-Setup-0.4.2.exe` (installs both CLI & GUI, adds install dir to `PATH` by default). See [client-desktop/README.md](client-desktop/README.md) and [docs/features/ingest-and-desktop-client.md](docs/features/ingest-and-desktop-client.md) for usage, AI-agent workflow, API contracts, and safety limits.
 
 ## Architecture
 

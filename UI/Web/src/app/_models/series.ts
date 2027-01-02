@@ -77,6 +77,7 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
    */
   summary?: string;
   hasCoverImage: boolean;
+  coverImage?: string | null;
   /**
    * Kavita+ only. Will not perform any matching from Kavita+
    */
